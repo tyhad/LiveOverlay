@@ -1,4 +1,5 @@
 import type { ChatBadge, PlatformStatus } from '../chat-types'
+import { logError } from '../error-log'
 
 export interface YouTubeConnectorConfig {
   apiKey: string
@@ -261,7 +262,9 @@ export class YouTubeConnector {
           this.status.isLive = false
           this.status.viewerCount = 0
           this.status.lastError = `Video ${videoId} is no longer live`
-          void this.options.onStats?.({ isLive: false })
+          Promise.resolve(this.options.onStats?.({ isLive: false })).catch((err) => {
+            logError('youtube.onStats', err, { videoId })
+          })
         } else {
           const snippet = item.snippet || {}
           const lsd = item.liveStreamingDetails || {}
@@ -288,14 +291,18 @@ export class YouTubeConnector {
           this.status.lastError = null
           this.statsBackoffAttempt = 0
 
-          void this.options.onStats?.({
-            platform: 'YouTube Live',
-            username: channelHandle || snippet.channelTitle || activeChannelId || videoId,
-            displayName: snippet.channelTitle || snippet.title || videoId,
-            viewerCount,
-            isLive: true,
-            ...(followerCount !== undefined ? { followerCount } : {}),
-            ...(Number.isFinite(likeCount) ? { likeCount } : {}),
+          Promise.resolve(
+            this.options.onStats?.({
+              platform: 'YouTube Live',
+              username: channelHandle || snippet.channelTitle || activeChannelId || videoId,
+              displayName: snippet.channelTitle || snippet.title || videoId,
+              viewerCount,
+              isLive: true,
+              ...(followerCount !== undefined ? { followerCount } : {}),
+              ...(Number.isFinite(likeCount) ? { likeCount } : {}),
+            }),
+          ).catch((err) => {
+            logError('youtube.onStats', err, { videoId })
           })
 
           // If chat loop was idle waiting for activeLiveChatId, wake it up immediately

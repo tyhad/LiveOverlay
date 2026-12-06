@@ -1,4 +1,5 @@
 import type { ChatBadge, ChatEvent, ChatPlatform, FollowerEvent, NotifSnapshot, TopViewerEntry } from './chat-types'
+import { logError } from './error-log'
 
 export interface ChatInput {
   id: string
@@ -84,7 +85,13 @@ export class ChatHub {
     this.events.push(event)
     while (this.events.length > this.capacity) this.events.shift()
     this.notif?.push(event)
-    void this.onChat?.(event)
+    try {
+      Promise.resolve(this.onChat?.(event)).catch((err) => {
+        logError('chat-hub.onChat', err, { platform: event.platform, seq: event.seq })
+      })
+    } catch (err) {
+      logError('chat-hub.onChat', err, { platform: event.platform, seq: event.seq })
+    }
     return event
   }
 
@@ -153,7 +160,9 @@ export class ChatHub {
     const since = Math.max(0, Number(rawSince) || 0)
     const limit = Math.max(1, Math.min(this.capacity, Math.floor(Number(rawLimit) || this.capacity)))
     const oldest = this.events[0]?.seq || this.sequence
-    const resetRequired = this.events.length > 0 && since > 0 && since < oldest - 1
+    const resetRequired =
+      since > this.sequence ||
+      (this.events.length > 0 && since > 0 && since < oldest - 1)
     const items = (resetRequired ? this.events : this.events.filter(event => event.seq > since)).slice(-limit)
     return {
       seq: this.sequence,

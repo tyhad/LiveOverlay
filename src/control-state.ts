@@ -23,7 +23,12 @@ export interface TextState { value: string }
 export interface TextOverride { prefix: string; suffix: string }
 
 export const CONTROL_KINDS = ['counter', 'eventState', 'timer', 'text'] as const
-export const BUILTIN_PANEL_KEYS = new Set(['panel:chatReview', 'panel:chatArchive'])
+export const BUILTIN_PANEL_KEYS = new Set([
+  'panel:chatReview',
+  'panel:chatArchive',
+  'panel:platformConnectors',
+  'panel:tebakPodium',
+])
 const MAX_OVERRIDE_TEXT_LENGTH = 200
 
 export interface ControlStateData {
@@ -221,6 +226,18 @@ export class ControlStateStore {
   async setCounter(name: string, value: number) { return this.mutate((state) => { const counter = this.counter(state, name); if (Number.isFinite(value)) counter.value = value }) }
 
   async setEventState(group: string, value: string) { return this.mutate((state) => { const event = this.eventState(state, group); if (!event.options.includes(value)) event.options = [...event.options, value]; event.value = value }) }
+  async setTextAndEventState(params: { textGroup?: string; textValue?: string; eventGroup?: string; eventValue?: string }) {
+    return this.mutate((state) => {
+      if (params.textGroup !== undefined && params.textValue !== undefined) {
+        state.texts[params.textGroup] = { value: params.textValue.replace(/\r\n/g, '\n').slice(0, 5000) }
+      }
+      if (params.eventGroup !== undefined && params.eventValue !== undefined) {
+        const event = this.eventState(state, params.eventGroup)
+        if (!event.options.includes(params.eventValue)) event.options = [...event.options, params.eventValue]
+        event.value = params.eventValue
+      }
+    })
+  }
   async addEventStateOption(group: string, option: string) { return this.mutate((state) => { const event = this.eventState(state, group); const clean = option.trim(); if (clean && !event.options.includes(clean)) event.options = [...event.options, clean]; if (!event.value && event.options.length) event.value = event.options[0] ?? '' }) }
   async setEventStateOptionColor(group: string, option: string, color: string) { return this.mutate((state) => { const event = this.eventState(state, group); if (!event.options.includes(option)) event.options = [...event.options, option]; const colors = event.colors ??= Object.create(null); const clean = color.trim(); if (clean) colors[option] = clean; else delete colors[option] }) }
   async removeEventStateOption(group: string, option: string) { return this.mutate((state) => { const event = this.eventState(state, group); event.options = event.options.filter((item) => item !== option); if (event.colors) delete event.colors[option]; if (event.value === option) event.value = event.options[0] || '' }) }

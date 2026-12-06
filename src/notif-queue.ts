@@ -27,6 +27,7 @@ export class NotifQueue {
   private reviewing = false
   private reviewIndex = 0
   private timer: unknown = null
+  private timerToken = 0
   private snapshot: SnapshotCore = { state: 'idle', seq: 0, author: '', message: '', platform: '', showUntil: 0, queueLength: 0 }
 
   constructor(options: NotifQueueOptions = {}) {
@@ -66,16 +67,30 @@ export class NotifQueue {
 
   /**
    * Navigasi review: 'up' = chat yang lebih lama, 'down' = lebih baru (dan keluar
-   * review saat melewati chat terakhir, lalu lanjut antrean live).
+   * review saat melewati chat terakhir, lalu lanjut antrean live), 'latest' = lompat ke chat terbaru.
    */
-  step(direction: 'up' | 'down'): NotifSnapshot {
+  step(direction: 'up' | 'down' | 'latest'): NotifSnapshot {
+    if (direction === 'latest') {
+      const wasReviewing = this.reviewing
+      if (!wasReviewing && this.queue.length === 0) return this.getSnapshot()
+      this.cancelTimer()
+      this.reviewing = false
+      if (this.queue.length > 0) {
+        const latest = this.queue.pop()!
+        for (const skipped of this.queue) {
+          this.pushHistory(skipped)
+        }
+        this.queue = []
+        this.showEvent(latest)
+        return this.getSnapshot()
+      }
+      this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: 0 }
+      return this.getSnapshot()
+    }
     if (direction === 'down') {
       if (!this.reviewing) {
         if (this.queue.length === 0) return this.getSnapshot()
-        if (this.timer !== null) {
-          this.cancel(this.timer)
-          this.timer = null
-        }
+        this.cancelTimer()
         this.showNext()
         return this.getSnapshot()
       }
@@ -89,8 +104,7 @@ export class NotifQueue {
   }
 
   stop(): void {
-    if (this.timer !== null) this.cancel(this.timer)
-    this.timer = null
+    this.cancelTimer()
     this.queue = []
     this.history = []
     this.reviewing = false
@@ -98,13 +112,24 @@ export class NotifQueue {
     this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: 0 }
   }
 
-  private syncLength(): void { this.snapshot.queueLength = this.queue.length }
-  private showNext(): void {
-    const event = this.queue.shift()
-    this.syncLength()
-    if (!event) return
+  private cancelTimer(): void {
+    this.timerToken++
+    if (this.timer !== null) {
+      this.cancel(this.timer)
+      this.timer = null
+    }
+  }
+
+  private pushHistory(event: ChatEvent): void {
     this.history.push(event)
     while (this.history.length > HISTORY_LIMIT) this.history.shift()
+  }
+
+  private syncLength(): void { this.snapshot.queueLength = this.queue.length }
+
+  private showEvent(event: ChatEvent): void {
+    this.pushHistory(event)
+    this.syncLength()
     const showUntil = this.now() + this.displayMs
     this.snapshot = {
       state: 'showing',
@@ -117,10 +142,23 @@ export class NotifQueue {
       showUntil,
       queueLength: this.queue.length,
     }
+    const token = ++this.timerToken
     this.timer = this.schedule(() => {
+      if (token !== this.timerToken) return
       this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: this.queue.length }
-      this.timer = this.schedule(() => { this.timer = null; this.showNext() }, this.gapMs)
+      this.timer = this.schedule(() => {
+        if (token !== this.timerToken) return
+        this.timer = null
+        this.showNext()
+      }, this.gapMs)
     }, this.displayMs)
+  }
+
+  private showNext(): void {
+    const event = this.queue.shift()
+    this.syncLength()
+    if (!event) return
+    this.showEvent(event)
   }
 
   /** Tampilkan satu chat dari history tanpa auto-advance; timer yang jalan dibatalkan. */
@@ -128,8 +166,7 @@ export class NotifQueue {
     const event = this.history[index]
     if (!event) return this.getSnapshot()
     if (!this.reviewing) {
-      if (this.timer !== null) this.cancel(this.timer)
-      this.timer = null
+      this.cancelTimer()
       this.reviewing = true
     }
     this.reviewIndex = index

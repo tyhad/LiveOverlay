@@ -1,7 +1,8 @@
 ;(function (global) {
   const tags = { tiktok: '[TT]', youtube: '[YT]' }
-  const MARKER = /\uE000(tiktok|youtube)\uE001/g
-  const stripMarker = (value) => String(value || '').replace(/[\uE000\uE001]/g, '')
+  const PODIUM_COLORS = { hit: '#3ddc84', near: '#ffd23f', miss: '#ff6b63' }
+  const TOKEN_MARKER = /\uE000(tiktok|youtube)\uE001|\uE002(hit|near|miss)\uE003([^\uE000-\uE004]*)\uE004/gi
+  const stripMarker = (value) => String(value || '').replace(/[\uE000-\uE004]/g, '')
 
   /** Placeholder {platformTag} jadi marker privat; renderText() yang mengubahnya jadi
    *  <img> kalau ikon platform tersedia, atau teks tag biasa kalau tidak. */
@@ -19,13 +20,18 @@
 
   function stripIcons(text, options) {
     const custom = options?.tags || tags
-    return String(text ?? '').replace(MARKER, (_, platform) => custom[platform] || '')
+    return String(text ?? '')
+      .replace(TOKEN_MARKER, (_, platform, _status, inner) => (
+        platform ? (custom[platform.toLowerCase()] || '') : (inner || '')
+      ))
+      .replace(/[\uE000-\uE004]/g, '')
   }
 
-  /** Render teks chat ke elemen: marker platform jadi <img> inline, sisanya text node. */
+  /** Render teks chat ke elemen: marker platform jadi <img> inline, marker akurasi
+   *  podium (\uE002hit|near|miss\uE003...\uE004) jadi <span> berwarna, sisanya text node. */
   function renderText(target, text, options) {
     const raw = String(text ?? '')
-    if (!raw.includes('\uE000')) { target.textContent = raw; return }
+    if (!raw.includes('\uE000') && !raw.includes('\uE002')) { target.textContent = raw; return }
     const icon = (platform) => options?.icons?.[platform] || ''
     const tag = (platform) => (options?.tags || tags)[platform] || ''
     const line = document.createElement('span')
@@ -33,27 +39,37 @@
     target.replaceChildren(line)
     let last = 0
     let match
-    MARKER.lastIndex = 0
-    while ((match = MARKER.exec(raw)) !== null) {
+    TOKEN_MARKER.lastIndex = 0
+    while ((match = TOKEN_MARKER.exec(raw)) !== null) {
       if (match.index > last) line.appendChild(document.createTextNode(raw.slice(last, match.index)))
-      const platform = match[1]
-      const src = icon(platform)
-      if (src) {
-        const img = document.createElement('img')
-        img.src = src
-        img.alt = tag(platform)
-        img.draggable = false
-        img.style.height = '1em'
-        img.style.width = '1em'
-        img.style.objectFit = 'contain'
-        img.style.verticalAlign = '-0.15em'
-        img.style.marginRight = '0.3em'
-        img.style.display = 'inline-block'
-        line.appendChild(img)
-      } else {
-        line.appendChild(document.createTextNode(tag(platform)))
+      if (match[1]) {
+        const platform = match[1].toLowerCase()
+        const src = icon(platform)
+        if (src) {
+          const img = document.createElement('img')
+          img.src = src
+          img.alt = tag(platform)
+          img.draggable = false
+          img.style.height = '1em'
+          img.style.width = '1em'
+          img.style.objectFit = 'contain'
+          img.style.verticalAlign = '-0.15em'
+          img.style.marginRight = '0.3em'
+          img.style.display = 'inline-block'
+          line.appendChild(img)
+        } else {
+          line.appendChild(document.createTextNode(tag(platform)))
+        }
+      } else if (match[2]) {
+        const status = match[2].toLowerCase()
+        const span = document.createElement('span')
+        span.dataset.podiumStatus = status
+        span.style.color = PODIUM_COLORS[status] || '#ffffff'
+        span.style.fontWeight = '700'
+        span.textContent = match[3] || ''
+        line.appendChild(span)
       }
-      last = MARKER.lastIndex
+      last = TOKEN_MARKER.lastIndex
     }
     if (last < raw.length) line.appendChild(document.createTextNode(raw.slice(last)))
   }

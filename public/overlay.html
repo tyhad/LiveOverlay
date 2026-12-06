@@ -644,6 +644,7 @@
 
       if (resetRequired) {
         chatEvents = []
+        chatFeedSeq = 0
         changed = true
       }
 
@@ -913,8 +914,20 @@
     }
 
     function applyElementContent(node, el) {
+      const record = renderedElements.get(el.id)
       if (el.type === 'image' && el.src) {
+        if (record) record.staticTextSig = null
+        const imgSig = [
+          el.src,
+          el.name || '',
+          el.objectFit || 'contain',
+          el.style?.shadowColor || '',
+          el.style?.shadowOffsetX || 0,
+          el.style?.shadowOffsetY || 4,
+          el.style?.shadowBlur || 16,
+        ].join('|')
         let image = node.querySelector('img[data-asset-image]')
+        if (image && record?.imageSig === imgSig) return
         if (!image) {
           node.replaceChildren()
           image = document.createElement('img')
@@ -931,27 +944,59 @@
         image.style.filter = el.style?.shadowColor
           ? `drop-shadow(${el.style.shadowOffsetX || 0}px ${el.style.shadowOffsetY || 4}px ${el.style.shadowBlur || 16}px ${el.style.shadowColor})`
           : 'none'
+        if (record) record.imageSig = imgSig
       } else if (el.type === 'text' || el.style?.text !== undefined) {
+        if (record) record.imageSig = null
         const text = resolveElementText(el)
-        const record = renderedElements.get(el.id)
         if (el.scroll?.enabled) {
+          if (record) record.staticTextSig = null
           if (record?.marqueeTween) { record.marqueeTween.kill(); record.marqueeTween = null; record.marqueeSig = null; }
           applyScrollText(node, el, text)
         } else if (el.marquee?.enabled) {
+          if (record) record.staticTextSig = null
           if (record?.scrollTween) { record.scrollTween.kill(); record.scrollTween = null; record.scrollSig = null; }
           applyMarqueeText(node, el, text)
         } else {
           if (record?.marqueeTween) { record.marqueeTween.kill(); record.marqueeTween = null; record.marqueeSig = null; }
           if (record?.scrollTween) { record.scrollTween.kill(); record.scrollTween = null; record.scrollSig = null; }
           let textEl = node.querySelector('.marquee-track, .scroll-track') ? null : node.firstElementChild
+          const s = el.style || {}
+          const isRichChatList = Boolean(el.textBinding?.enabled && el.textBinding?.source === 'chat' && el.textBinding?.field !== 'join' && window.ChatFormat?.renderChatList)
+          const staticTextSig = [
+            text,
+            s.verticalAlign || 'center',
+            s.fontFamily || '',
+            s.fontSize || 18,
+            s.fontWeight || 'normal',
+            getEffectiveTextColor(el),
+            s.padding || 0,
+            s.textAlign || 'left',
+            s.textTransform || 'none',
+            s.letterSpacing || 0,
+            s.textShadowColor || '',
+            s.textShadowOffsetX || 0,
+            s.textShadowOffsetY || 0,
+            s.textShadowBlur || 0,
+            chatTags.tiktok,
+            chatTags.youtube,
+            chatIcons.tiktok,
+            chatIcons.youtube,
+            isRichChatList ? JSON.stringify(resolveChatItems(el.textBinding)) : '',
+            isRichChatList ? lastF1RadioConfigHash : '',
+            isRichChatList ? el.height : '',
+            isRichChatList ? (el.textBinding?.displayStyle || 'tiktok') : '',
+          ].join('|')
+          if (textEl && record?.staticTextSig === staticTextSig) return
           if (!textEl) {
             node.replaceChildren()
             textEl = document.createElement('div')
             node.appendChild(textEl)
           }
           styleStaticText(textEl, el, text)
+          if (record) record.staticTextSig = staticTextSig
         }
       } else {
+        if (record) { record.imageSig = null; record.staticTextSig = null }
         node.replaceChildren()
       }
     }
@@ -1141,17 +1186,40 @@
       }
     }
 
+    let chatFeedFailCount = 0
+
+    function expireStuckNotifsOnDisconnect() {
+      const now = Date.now()
+      let expired = false
+      if (chatNotif.state === 'showing' && !chatNotif.reviewing && chatNotif.showUntil > 0 && now > chatNotif.showUntil + 2000) {
+        chatNotif = { ...chatNotif, state: 'idle', showUntil: 0 }
+        expired = true
+      }
+      if (joinNotif.state === 'showing' && joinNotif.showUntil > 0 && now > joinNotif.showUntil + 2000) {
+        joinNotif = { ...joinNotif, state: 'idle', showUntil: 0 }
+        expired = true
+      }
+      if (expired) scheduleChatRender()
+    }
+
     async function syncChatFeed() {
       const isInitial = !chatFeedInitialized
       try {
         const since = isInitial ? 0 : chatFeedSeq
         const res = await fetch(`/api/chat/feed?since=${since}&limit=200`)
-        if (!res.ok) return
+        if (!res.ok) {
+          chatFeedFailCount++
+          if (chatFeedFailCount >= 3) expireStuckNotifsOnDisconnect()
+          return
+        }
+        chatFeedFailCount = 0
         const data = await res.json()
         // Kalau feed baru tersedia setelah beberapa polling gagal, tetap diperlakukan
         // sebagai load pertama supaya notif lama tidak diputar ulang.
         applyChatFeed(data, isInitial)
       } catch (err) {
+        chatFeedFailCount++
+        if (chatFeedFailCount >= 3) expireStuckNotifsOnDisconnect()
         console.error('Failed to sync chat feed:', err)
       }
     }

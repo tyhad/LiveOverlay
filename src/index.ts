@@ -14,6 +14,10 @@ import { loadPlatformConfigFile, savePlatformConfigFile } from './platform-confi
 import type { PlatformConfigV2 } from './platform-config'
 import { ChatArchiveManager } from './chat-archive'
 import { SceneStore, createDefaultScene, writeFileAtomic, type SceneData } from './scene-store'
+import type { PodiumDriverInfo } from './podium-game'
+import { PodiumStore } from './podium-store'
+import { PodiumService, createPodiumPlugin } from './podium-service'
+import { installProcessErrorHandlers, logError, logInfo } from './error-log'
 
 const F1_DB_PATH = process.env.F1_DB_PATH || '../F1GStats/f1gstats.sqlite'
 const F1_TEMPLATES_FILE = 'f1-text-templates.json'
@@ -165,6 +169,7 @@ const chatHub = new ChatHub({
   joinNotif: joinNotifQueue,
   onChat: (event: ChatEvent) => {
     if (chatArchiveEnabled) chatArchive.appendChat(event)
+    try { podiumService.ingestChat(event) } catch { }
   },
 })
 
@@ -547,7 +552,7 @@ function getF1Db(): Database | null {
     mtimeMs = statSync(F1_DB_PATH).mtimeMs
   } catch {
     if (f1Db) {
-      try { f1Db.close() } catch {}
+      try { f1Db.close() } catch { }
     }
     f1Db = null
     f1DbMtimeMs = null
@@ -558,7 +563,7 @@ function getF1Db(): Database | null {
   // Fetcher menulis file baru lalu rename; handle lama akan menunjuk file lama,
   // jadi buka ulang setiap mtime berubah (dan biarkan error lama tidak menetap).
   if (f1Db) {
-    try { f1Db.close() } catch {}
+    try { f1Db.close() } catch { }
   }
   f1Db = null
   try {
@@ -814,6 +819,69 @@ const controlStateStore = new ControlStateStore({
   save: async (state) => { await writeFileAtomic(CONTROL_STATE_FILE, JSON.stringify(state, null, 2)) },
 })
 
+function splitDriverName(fullName: string): { firstName?: string; lastName?: string; fullName?: string } {
+  const clean = String(fullName || '').trim()
+  if (!clean) return {}
+  const parts = clean.split(/\s+/)
+  if (parts.length === 1) return { lastName: parts[0], fullName: clean }
+  const prev = parts.length >= 3 ? parts[parts.length - 2] : ''
+  const hasParticle = Boolean(prev && /^(de|van|von|da|di|la|le)$/i.test(prev))
+  const lastName = hasParticle
+    ? `${parts[parts.length - 2]} ${parts[parts.length - 1]}`
+    : parts[parts.length - 1]
+  return {
+    firstName: parts[0],
+    lastName,
+    fullName: clean,
+  }
+}
+
+let f1RosterCache: { mtimeMs: number | null; drivers: PodiumDriverInfo[] } | null = null
+
+function getF1RosterDrivers(): PodiumDriverInfo[] {
+  const db = getF1Db()
+  if (f1RosterCache && f1RosterCache.mtimeMs === f1DbMtimeMs) {
+    return f1RosterCache.drivers
+  }
+  const snap = getF1DataSnapshot()
+  const byTla = new Map<string, PodiumDriverInfo>()
+  if (snap.available) {
+    for (const row of [...snap.driverStandings, ...snap.startingGrid]) {
+      const tla = String(row.driverAbbr || '').trim().toUpperCase()
+      if (!tla || byTla.has(tla)) continue
+      byTla.set(tla, { tla, ...splitDriverName(row.driverName) })
+    }
+  }
+  if (db) {
+    try {
+      const raceRows = db.query(
+        'SELECT DISTINCT driver_abbr as driverAbbr, driver_name as driverName FROM race_results',
+      ).all() as Array<{ driverAbbr?: string; driverName?: string }>
+      for (const row of raceRows) {
+        const tla = String(row.driverAbbr || '').trim().toUpperCase()
+        if (!tla || byTla.has(tla)) continue
+        byTla.set(tla, { tla, ...splitDriverName(row.driverName || '') })
+      }
+    } catch {
+      // race_results table optional on older F1GStats schema
+    }
+  }
+  const drivers = [...byTla.values()]
+  f1RosterCache = { mtimeMs: f1DbMtimeMs, drivers }
+  return drivers
+}
+
+const podiumStore = new PodiumStore()
+const podiumService = new PodiumService({
+  store: podiumStore,
+  controlStateStore,
+  getRosterDrivers: getF1RosterDrivers,
+})
+void podiumService.init().catch((err) => {
+  logError('podium.init', err)
+  console.warn('[podium] Failed to initialize podium state:', err)
+})
+
 function rejectInvalidControlName(name: string, set: { status?: unknown }): boolean {
   const message = validateControlName(name)
   if (!message) return false
@@ -876,23 +944,39 @@ function schedulePlatformConnectors(config: PlatformConfigV2): void {
   // dimatikan lewat toggle editor. Stop Semua / archive off menutup sesi aktif
   // supaya daftar sesi di /control menandainya selesai.
   if (!chatArchiveEnabled || !anyEnabled) {
-    if (chatArchive.getActiveSessionId()) void chatArchive.endSession()
+    if (chatArchive.getActiveSessionId()) {
+      void chatArchive.endSession().catch((err) => logError('chat-archive.endSession', err))
+    }
   } else if (!chatArchive.getActiveSessionId()) {
-    void chatArchive.startSession()
+    void chatArchive.startSession().catch((err) => logError('chat-archive.startSession', err))
   }
   connectorManager.applyConfig(config)
 }
+
+installProcessErrorHandlers(async () => {
+  await Promise.allSettled([chatArchive.flush(), podiumService.flush()])
+})
 
 // Initialize both connectors independently from persisted config.
 loadPlatformConfigFile(PLATFORM_CONFIG_FILE).then((config) => {
   schedulePlatformConnectors(config)
 }).catch((err) => {
+  logError('platform-connector.startup', err)
   console.warn('[platform-connector] Failed to load config on startup:', err)
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
 
 const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
+  .onError(({ code, error, request }) => {
+    if (code !== 'NOT_FOUND' && code !== 'VALIDATION') {
+      logError('http.error', error, {
+        code,
+        method: request.method,
+        path: new URL(request.url).pathname,
+      })
+    }
+  })
   .onBeforeHandle(({ request, headers, set }) => {
     if (!SETTINGS_SECRET || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return
 
@@ -926,10 +1010,12 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
   .post(
     '/api/chat/notif/step',
     ({ body, set }) => {
-      const direction = body.direction === 'up' || body.direction === 'down' ? body.direction : null
+      const direction = body.direction === 'up' || body.direction === 'down' || body.direction === 'latest'
+        ? body.direction
+        : null
       if (!direction) {
         set.status = 400
-        return { success: false, message: '"direction" must be "up" or "down"' }
+        return { success: false, message: '"direction" must be "up", "down", or "latest"' }
       }
       return { success: true, notif: chatNotifQueue.step(direction) }
     },
@@ -955,8 +1041,8 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       const avatar = typeof body.avatar === 'string' ? body.avatar : undefined
       const badges = Array.isArray(body.badges)
         ? body.badges
-            .filter((b: any) => b && typeof b.type === 'string' && typeof b.label === 'string')
-            .map((b: any) => ({ type: b.type, label: String(b.label) }))
+          .filter((b: any) => b && typeof b.type === 'string' && typeof b.label === 'string')
+          .map((b: any) => ({ type: b.type, label: String(b.label) }))
         : undefined
 
       if (kind === 'topViewers') {
@@ -1368,6 +1454,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
   .get('/api/f1-data', () => {
     return getF1DataSnapshot()
   })
+  .use(createPodiumPlugin(podiumService))
   .get('/api/assets', async () => {
     return { assets: await listAssets() }
   })
@@ -1526,10 +1613,38 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
   })
 
 console.log(`🦊 LiveOverlay Studio running at http://${app.server?.hostname}:${app.server?.port}`)
+logInfo('server', 'SERVER_START', {
+  host: app.server?.hostname,
+  port: app.server?.port,
+})
 
-// Flush chat archive on graceful shutdown so no lines are lost
+// 5-minute runtime health heartbeat
+let lastHeartbeatChatSeq = 0
+const heartbeatTimer = setInterval(() => {
+  const tt = currentPlatformStatus('tiktok')
+  const yt = currentPlatformStatus('youtube')
+  const feed = chatHub.since(0, 1)
+  const chatSeq = feed.seq
+  const chatDelta5m = Math.max(0, chatSeq - lastHeartbeatChatSeq)
+  lastHeartbeatChatSeq = chatSeq
+  logInfo('heartbeat', 'TICK', {
+    uptimeSec: Math.round(process.uptime()),
+    rssMb: Math.round(process.memoryUsage().rss / 1_048_576),
+    tiktok: { enabled: tt.enabled, running: tt.running, isLive: tt.isLive },
+    youtube: { enabled: yt.enabled, running: yt.running, isLive: yt.isLive },
+    chatSeq,
+    chatDelta5m,
+    notifQueueLen: chatNotifQueue.getSnapshot().queueLength,
+    podiumPhase: podiumService.getSnapshot().phase,
+  })
+}, 5 * 60_000)
+heartbeatTimer.unref?.()
+
+// Flush chat archive & podium state on graceful shutdown so no lines are lost
 const handleShutdown = async () => {
-  await chatArchive.flush()
+  clearInterval(heartbeatTimer)
+  logInfo('server', 'SERVER_SHUTDOWN')
+  await Promise.all([chatArchive.flush(), podiumService.flush()])
   process.exit(0)
 }
 process.once('SIGINT', () => void handleShutdown())

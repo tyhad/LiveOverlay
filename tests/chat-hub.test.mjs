@@ -43,3 +43,13 @@ test('dedupe, monotonic sequence, bounded ring, and reset feed', () => {
   assert.equal(feed.joinNotif.author, 'joiner1')
   joinNotif.stop()
 })
+
+test('ChatHub sets resetRequired when since > sequence (e.g. after server restart)', () => {
+  const hub = new ChatHub()
+  assert.equal(hub.since(450).resetRequired, true)
+  hub.push({ id: 'a', platform: 'tiktok', author: 'A', message: 'hi' })
+  const res = hub.since(450)
+  assert.equal(res.resetRequired, true)
+  assert.equal(res.items.length, 1)
+  assert.equal(res.items[0].id, 'a')
+})

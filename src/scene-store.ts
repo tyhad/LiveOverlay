@@ -1,4 +1,4 @@
-import { rename, stat } from 'node:fs/promises'
+import { rename, stat, unlink } from 'node:fs/promises'
 import { migrateLegacyElement, normalizeChatBindings } from './scene-migration'
 
 interface GradientStyle {
@@ -304,11 +304,31 @@ interface SceneStoreLoadResult {
   scenesFileCorrupt: boolean
 }
 
+const ATOMIC_RENAME_BACKOFF_MS = [25, 50, 100, 150, 200]
+const RETRYABLE_RENAME_CODES = new Set(['EBUSY', 'EPERM', 'EACCES'])
+
 /** Write via tmp+rename so a crash mid-write cannot truncate the real file. */
 export async function writeFileAtomic(filePath: string, data: string): Promise<void> {
-  const tmpPath = `${filePath}.tmp`
-  await Bun.write(tmpPath, data)
-  await rename(tmpPath, filePath)
+  const tmpPath = `${filePath}.tmp.${process.pid}.${crypto.randomUUID()}`
+  try {
+    await Bun.write(tmpPath, data)
+    for (let attempt = 0; attempt <= ATOMIC_RENAME_BACKOFF_MS.length; attempt++) {
+      try {
+        await rename(tmpPath, filePath)
+        return
+      } catch (err: any) {
+        const code = typeof err?.code === 'string' ? err.code : ''
+        if (attempt < ATOMIC_RENAME_BACKOFF_MS.length && RETRYABLE_RENAME_CODES.has(code)) {
+          await Bun.sleep(ATOMIC_RENAME_BACKOFF_MS[attempt]!)
+          continue
+        }
+        throw err
+      }
+    }
+  } catch (err) {
+    await unlink(tmpPath).catch(() => {})
+    throw err
+  }
 }
 
 export function createDefaultScene(id = 'default', name = 'Live Streaming Scene'): SceneData {

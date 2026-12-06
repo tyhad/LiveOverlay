@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TikTokConnector } from '../src/connectors/tiktok.ts'
-import { WebcastEvent, ControlEvent } from 'tiktok-live-connector'
+import { EventEmitter } from 'node:events'
+import { WebSocket } from 'ws'
+import { TikTokConnector, guardWebSocketErrors, describeTikTokError } from '../src/connectors/tiktok.ts'
+import { WebcastEvent, ControlEvent, TikTokLiveConnection, UserOfflineError } from 'tiktok-live-connector'
 
 class FakeTikTokConnection {
   constructor(username) {
@@ -164,5 +166,123 @@ test('tiktok connector forwards chat and room stats correctly', async () => {
   } finally {
     connector.stop()
     assert.equal(fakeConn?.disconnected, true)
+  }
+})
+
+test('TikTokConnector extracts common.msgId, disables processInitialData, and ignores stale old connection events', async () => {
+  const chats = []
+  const factoryCalls = []
+  const conns = []
+  const connector = new TikTokConnector({
+    onChat: (payload) => chats.push(payload),
+    connectionFactory: (username, opts) => {
+      factoryCalls.push({ username, opts })
+      const c = new FakeTikTokConnection(username)
+      conns.push(c)
+      return c
+    },
+  })
+
+  try {
+    connector.start('first')
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(factoryCalls[0].opts?.processInitialData, false)
+
+    // Restart with second connection while keeping ref to first
+    connector.start('second')
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(conns.length, 2)
+
+    // Stale events from old connection must be completely ignored
+    conns[0].emit(WebcastEvent.CHAT, { common: { msgId: 'stale_1' }, content: 'old', user: { nickname: 'Old' } })
+    conns[0].emit(ControlEvent.DISCONNECTED)
+    assert.equal(chats.length, 0)
+    assert.equal(connector.getStatus().running, true)
+
+    // Real WebcastChatMessage common.msgId on active connection
+    conns[1].emit(WebcastEvent.CHAT, { common: { msgId: 'proto_999' }, content: 'baru', user: { nickname: 'New' } })
+    assert.equal(chats.length, 1)
+    assert.equal(chats[0].id, 'proto_999')
+  } finally {
+    connector.stop()
+  }
+})
+
+test('canary: tiktok-live-connector masih punya _wsClientProvider (dipakai guard WebSocket)', () => {
+  const conn = new TikTokLiveConnection('canary_user', { processInitialData: false })
+  assert.equal(typeof conn._wsClientProvider, 'function',
+    'Field internal hilang setelah upgrade library: guardWebSocketErrors tidak aktif lagi')
+  assert.equal(guardWebSocketErrors(conn), true)
+})
+
+test('guard menyerap error kedua dari WebSocket (pola once(error) milik library)', () => {
+  const conn = { _wsClientProvider: () => new EventEmitter() }
+  const unguardedWs = conn._wsClientProvider()
+  unguardedWs.once('error', () => {})
+  unguardedWs.emit('error', new Error('first'))
+  assert.throws(() => unguardedWs.emit('error', new Error('second')), /second/)
+
+  guardWebSocketErrors(conn)
+  const ws = conn._wsClientProvider({})
+  let libraryCaught = 0
+  ws.once('error', () => { libraryCaught++ })
+  assert.doesNotThrow(() => {
+    ws.emit('error', new Error('first'))
+    ws.emit('error', new Error('second'))
+  })
+  assert.equal(libraryCaught, 1)
+})
+
+test('Bun ws: handshake ditolak tidak menghasilkan uncaught error saat guard aktif', async () => {
+  const server = Bun.serve({ port: 0, fetch: () => new Response('nope', { status: 403 }) })
+  const uncaught = []
+  const onUncaught = (err) => uncaught.push(err)
+  process.on('uncaughtException', onUncaught)
+  try {
+    const conn = { _wsClientProvider: () => new WebSocket(`ws://127.0.0.1:${server.port}/`) }
+    guardWebSocketErrors(conn)
+    const ws = conn._wsClientProvider({})
+    const firstError = await new Promise((resolve) => {
+      ws.once('error', resolve)
+      ws.once('close', () => ws.removeAllListeners())
+    })
+    await new Promise((r) => setTimeout(r, 200))
+    assert.match(describeTikTokError(firstError), /Expected 101 status code/)
+    assert.equal(uncaught.length, 0)
+  } finally {
+    process.off('uncaughtException', onUncaught)
+    server.stop(true)
+  }
+})
+
+test('describeTikTokError membaca ErrorEvent dan wrapper { info, exception }', () => {
+  const errorEventLike = Object.create({ message: 'WebSocket failed: Expected 101 status code' })
+  assert.equal(describeTikTokError(errorEventLike), 'WebSocket failed: Expected 101 status code')
+  assert.equal(
+    describeTikTokError({ info: 'Error while connecting', exception: errorEventLike }),
+    'Error while connecting: WebSocket failed: Expected 101 status code',
+  )
+  assert.equal(describeTikTokError(new Error('boom')), 'boom')
+})
+
+test('user offline: status jelas dan tetap auto-reconnect', async () => {
+  let reconnects = 0
+  const connector = new TikTokConnector({
+    onChat: () => {},
+    connectionFactory: (username) => {
+      const c = new FakeTikTokConnection(username)
+      c.connect = async () => { throw new UserOfflineError("The requested user isn't online :(") }
+      return c
+    },
+  })
+  connector.scheduleReconnect = () => { reconnects++ }
+  try {
+    connector.start('@offline')
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(connector.getStatus().running, false)
+    assert.equal(connector.getStatus().lastError, "The requested user isn't online :(")
+    assert.equal(reconnects, 1)
+  } finally {
+    connector.stop()
   }
 })

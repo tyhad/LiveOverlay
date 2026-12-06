@@ -6,6 +6,16 @@ Arsip historis pengembangan **LiveOverlay Studio**. Untuk status implementasi te
 
 ## [Unreleased]
 
+### Tebak Podium F1 (Auto & Manual Lifecycle)
+- Menambahkan game **Tebak Podium F1** di backend (`src/podium-game.ts`, `src/podium-service.ts`, `src/podium-store.ts`): penonton menebak P1–P3 via chat (`!podium VER-LEC-NOR` / alias nama/nomor pembalap), otomatis `OPEN` → `LOCKED` → `RESOLVED` dari `theDirector` atau manual via panel **Tebak Podium F1** di `/control`.
+- Endpoint `/api/podium/*` (`state`, `history`, `open`, `lock`, `resolve`, `clear`, `reset`) yang memutakhirkan grup control `TEBAK PODIUM` & `PODIUM_STATE` dalam satu penulisan atomik, plus penyimpanan persisten `podium-state.json` dan `podium-history.json`.
+
+### Stabilitas, Anti-Loop Chat TikTok, & Logging Otomatis
+- Memperbaiki bug looping notifikasi chat TikTok (`A → B → C → A → B → C`): membaca `common.msgId` dari `WebcastChatMessage`, menonaktifkan `processInitialData` saat konek, menambah `generation` guard + `removeAllListeners()` di `src/connectors/tiktok.ts`, serta menandai `resetRequired: true` di `src/chat-hub.ts` jika `since > sequence` setelah server restart.
+- Menambahkan tombol **`⏭ Terbaru`** di panel **Chat Review** (`/control`) sejajar 3 kolom dengan **`▲ Lebih lama`** dan **`▼ Lebih baru`** (`POST /api/chat/notif/step` mendukung `direction: 'latest'`).
+- Menambahkan logger harian otomatis (`src/error-log.ts` → `logs/liveoverlay-YYYY-MM-DD.log`) dengan retensi auto-prune **14 hari**, batas **2 MB/hari**, redaksi secret/token/apiKey, guard `unhandledRejection`/`uncaughtException` & Elysia `.onError()`, log transisi `[podium]`, dan `[heartbeat]` 5 menit.
+- Memperkuat `writeFileAtomic` di `src/scene-store.ts` dengan temp file unik (`pid` + UUID) + retry backoff untuk lock NTFS Windows, serta menambah diff-guard render di `public/overlay.html` dan `public/control.html`.
+
 ### Chat Notification — Opsi Tampilan F1 Team Radio
 - Menambahkan opsi tampilan **F1 Team Radio** (`textBinding.displayStyle: 'f1Radio'`) pada elemen **Chat Notification** sambil mempertahankan tampilan **TikTok Live** sebagai default.
 - Engine deteksi otomatis (`public/f1-radio-theme.js`) untuk roster F1 2026 (11 tim, 22 driver, julukan populer, sinkronisasi live `/api/f1-data`, serta keyword manual via `f1-radio-keywords.json` auto-reload):

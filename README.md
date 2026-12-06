@@ -44,8 +44,10 @@ Halaman `/control` untuk mengubah Counter, Event State, Timer, dan Text secara l
 - 📤 **Asset Management**: Upload SVG, PNG, JPEG, WEBP, atau GIF hasil desain sendiri (misal dari Illustrator), tersimpan di server, dan bisa dipakai berulang di elemen manapun.
 - 🖥️ **Multi-Scene & Multi-Output**: Simpan banyak scene dengan ukuran kanvas (width/height) dan background masing-masing. Beberapa scene bisa dijalankan **bersamaan** di browser source berbeda — misalnya layout portrait untuk TikTok dan landscape untuk YouTube, sekaligus, tanpa saling mengganggu.
 - 📊 **Platform Live Stats (TikTok/YouTube)**: Bind elemen text ke data live real-time — status live dan viewer count per platform — via WebSocket (TikTok) dan Data API v3 (YouTube). TikTok dan YouTube bisa aktif bersamaan.
-- 💬 **Chat Multi-Platform + Archive**: Chat TikTok dan YouTube digabung ke satu feed server. Tampilkan sebagai **Chat Stack** (N baris terakhir) atau **Chat Notification**, lengkap dengan tag `[TT]`/`[YT]` atau ikon platform sendiri, template, dan animasi `idle`/`showing`. Panel **Chat Review** di `/control` memutar ulang notifikasi lama dengan tombol ▲/▼. Setiap sesi otomatis diarsipkan ke `chat-archive/*.jsonl` dan bisa di-export ke SRT/VTT/CSV/JSON dari `/control`.
+- 💬 **Chat Multi-Platform + Archive**: Chat TikTok dan YouTube digabung ke satu feed server. Tampilkan sebagai **Chat Stack** (N baris terakhir) atau **Chat Notification**, lengkap dengan tag `[TT]`/`[YT]` atau ikon platform sendiri, template, dan animasi `idle`/`showing`. Panel **Chat Review** di `/control` memutar ulang notifikasi lama atau melompat ke chat terbaru dengan tombol **`▲ Lebih lama`**, **`▼ Lebih baru`**, dan **`⏭ Terbaru`** sejajar 3 kolom. Setiap sesi otomatis diarsipkan ke `chat-archive/*.jsonl` dan bisa di-export ke SRT/VTT/CSV/JSON dari `/control`.
+- 🏆 **Tebak Podium F1**: Game prediksi P1–P3 langsung dari chat penonton (`!podium ...`) dengan dukungan siklus otomatis dari `theDirector` maupun kontrol manual di `/control`.
 - 🏎️ **F1GStats Integration**: Bind elemen text ke data F1 (jadwal sesi & klasemen WDC/WCC) yang dibaca dari database SQLite lokal, hasil prefetch dari project Python terpisah — lihat [bagian F1GStats Integration](#f1gstats-integration) di bawah.
+- 🛡️ **Logging Otomatis & Crash Guard**: Error, crash tak terduga, koneksi platform, transisi Tebak Podium, dan heartbeat 5 menit dicatat otomatis ke `logs/liveoverlay-YYYY-MM-DD.log` dengan auto-prune **14 hari** dan batas **2 MB/hari**.
 - 🔄 **Real-Time Auto Sync**: Overlay otomatis mendeteksi perubahan dari editor tanpa perlu refresh OBS Browser Source.
 - 🔒 **Local Binding & Secure**: Server secara default hanya terikat ke `127.0.0.1` (localhost).
 - 📦 **Tailwind CSS Lokal**: CSS dikompilasi lokal (`public/styles.css`) sehingga tidak bergantung CDN. Catatan: **GSAP dan Google Fonts masih dimuat dari CDN**, jadi editor dan overlay butuh koneksi internet (lihat bagian *Known Limitations* di bawah).
@@ -292,6 +294,10 @@ LiveOverlay/
 │   │   ├── tiktok.ts
 │   │   └── youtube.ts
 │   ├── control-state.ts      # Penyimpanan & logika state Control Panel
+│   ├── error-log.ts          # Logger harian auto-prune (14 hari, 2 MB/hari) & crash guard
+│   ├── podium-game.ts        # Engine murni Tebak Podium F1 (parser alias & scoring)
+│   ├── podium-service.ts     # Service & endpoint /api/podium/*
+│   ├── podium-store.ts       # Persistensi atomik podium-state.json & podium-history.json
 │   ├── scene-store.ts        # Baca/tulis scene atomik, cache mtime, guard file korup
 │   ├── scene-migration.ts    # Migrasi otomatis scene lama
 │   └── styles/input.css      # Tailwind CSS entry directive
@@ -306,6 +312,8 @@ LiveOverlay/
 │   ├── platform-config.test.mjs   # Migrasi config v1 → v2
 │   ├── stress-chat.mjs            # Stress test terintegrasi 6 000 chat
 │   ├── control-state.test.mjs     # Test Control Panel state
+│   ├── error-log.test.mjs         # Test logger harian, redaksi, retensi, & writeFileAtomic
+│   ├── podium-game.test.mjs       # Test engine & API Tebak Podium F1
 │   ├── scene-store.test.mjs       # Test penyimpanan scene & guard file korup
 │   ├── text-binding.test.mjs      # Test helper teks/timer bersama
 │   ├── overlay-state.test.mjs     # Test integrasi overlay.html di jsdom (via Node)
@@ -314,6 +322,7 @@ LiveOverlay/
 ├── scripts/
 │   └── dummy-chat.mjs        # Pengirim dummy chat untuk preview OBS (`bun run dummy-chat`)
 ├── chat-archive/             # Arsip chat lokal (dibuat otomatis, tidak masuk Git)
+├── logs/                     # Log error & heartbeat harian (auto-prune 14 hari, tidak masuk Git)
 ├── docs/
 │   ├── screenshots/          # Screenshot untuk README
 │   ├── audit-2026-11-15.md   # Audit repo 15 Nov 2026: 18 temuan, semua sudah diperbaiki

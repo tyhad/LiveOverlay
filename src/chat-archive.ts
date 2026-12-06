@@ -2,6 +2,7 @@ import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ChatEvent, ChatPlatform } from './chat-types'
+import { logError } from './error-log'
 
 export interface SessionMeta {
   id: string
@@ -144,7 +145,9 @@ export class ChatArchiveManager {
 
   appendChat(event: ChatEvent): void {
     if (!this.activeSessionId) {
-      void this.startSession().then(() => this.appendChat(event))
+      void this.startSession()
+        .then(() => this.appendChat(event))
+        .catch((err) => logError('chat-archive.startSession', err))
       return
     }
 
@@ -161,11 +164,11 @@ export class ChatArchiveManager {
 
     this.writeBuffer.push(line)
     if (this.writeBuffer.length >= 100) {
-      void this.flush()
+      void this.flush().catch((err) => logError('chat-archive.flush', err))
     } else if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null
-        void this.flush()
+        void this.flush().catch((err) => logError('chat-archive.flush', err))
       }, 1000)
     }
   }

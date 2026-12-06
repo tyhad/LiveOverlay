@@ -49,3 +49,41 @@ test('review steps through shown notifications and resumes live', () => {
   assert.equal(skipped.seq, 5, 'step down saat live memaksa chat antrean tampil tanpa tunggu jeda')
   assert.equal(skipped.queueLength, 0)
 })
+
+test('NotifQueue step("latest") jumps from REVIEW or queued backlog directly to newest chat', () => {
+  let time = 1000
+  let nextId = 1
+  const timers = new Map()
+  const q = new NotifQueue({
+    displayMs: 4000,
+    gapMs: 600,
+    now: () => time,
+    setTimeout: (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id },
+    clearTimeout: (id) => { timers.delete(id) },
+  })
+
+  q.push({ seq: 1, id: '1', platform: 'tiktok', author: 'A', message: 'msg1', ts: 1 })
+  q.push({ seq: 2, id: '2', platform: 'tiktok', author: 'B', message: 'msg2', ts: 2 })
+  q.push({ seq: 3, id: '3', platform: 'tiktok', author: 'C', message: 'msg3', ts: 3 })
+  q.push({ seq: 4, id: '4', platform: 'tiktok', author: 'D', message: 'msg4', ts: 4 })
+
+  // Enter review on msg1 while msg2..4 are queued
+  q.step('up')
+  assert.equal(q.getSnapshot().reviewing, true)
+  assert.equal(q.getSnapshot().queueLength, 3)
+
+  // Jump to latest: skips msg2..3 into history, shows msg4 live
+  const snap = q.step('latest')
+  assert.equal(snap.reviewing, false)
+  assert.equal(snap.state, 'showing')
+  assert.equal(snap.message, 'msg4')
+  assert.equal(snap.queueLength, 0)
+  assert.equal(snap.reviewTotal, 4)
+
+  // Enter review with empty queue -> latest exits review to idle
+  q.step('up')
+  assert.equal(q.getSnapshot().reviewing, true)
+  const exited = q.step('latest')
+  assert.equal(exited.reviewing, false)
+  assert.equal(exited.state, 'idle')
+})

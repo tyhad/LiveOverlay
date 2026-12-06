@@ -405,3 +405,43 @@ test('topViewers, followers, dan join live (Welcome {author} + joinNotif) merend
   assert.equal(o.rec().currentState, 'showing')
   assert.equal(o.node().textContent, 'Welcome Budi')
 })
+
+test('TEBAK PODIUM control text merender ikon platform dan warna akurasi hit/near/miss tanpa XSS', () => {
+  const o = bootOverlay()
+  o.w.__h.setChatIcons({ tiktok: '/chat-icons/tiktok.ico', youtube: '' })
+  o.w.__h.setControl({
+    counters: {},
+    eventStates: { PODIUM_STATE: { value: 'RESOLVED', options: ['HIDDEN', 'OPEN', 'LOCKED', 'RESOLVED'] } },
+    timers: {},
+    texts: {
+      'TEBAK PODIUM': {
+        value: '🏆 PEMENANG TEBAK PODIUM · 4/10 pts\n\uE000tiktok\uE001 @budi_f1 · 22:53:14 WIB\n"!podium \uE002hit\uE003ANT\uE004 \uE002miss\uE003RUS\uE004 \uE002near\uE003VER\uE004"\nHasil: 1.ANT  2.VER  3.HAM',
+      },
+    },
+    hiddenControls: {},
+    textOverrides: {},
+  })
+
+  o.render(chatScene({
+    textBinding: { enabled: true, source: 'text', group: 'TEBAK PODIUM' },
+  }))
+
+  const node = o.node()
+  const img = node.querySelector('img')
+  assert.ok(img, 'platform icon img should render')
+  assert.equal(img.getAttribute('src'), '/chat-icons/tiktok.ico')
+
+  const spans = [...node.querySelectorAll('span[data-podium-status]')]
+  assert.equal(spans.length, 3)
+  assert.equal(spans[0].dataset.podiumStatus, 'hit')
+  assert.equal(spans[0].textContent, 'ANT')
+  assert.equal(spans[1].dataset.podiumStatus, 'miss')
+  assert.equal(spans[1].textContent, 'RUS')
+  assert.equal(spans[2].dataset.podiumStatus, 'near')
+  assert.equal(spans[2].textContent, 'VER')
+
+  assert.equal(
+    o.w.ChatFormat.stripIcons('\uE000tiktok\uE001 \uE002hit\uE003ANT\uE004', { tags: { tiktok: '[TT]' } }),
+    '[TT] ANT',
+  )
+})

@@ -33,6 +33,8 @@ platform-config.json
 platform-config.v1.bak.json
 f1-text-templates.json
 f1-radio-keywords.json
+podium-state.json
+podium-history.json
 public/uploads/
 public/f1-logos/
 chat-archive/

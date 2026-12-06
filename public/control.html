@@ -390,7 +390,7 @@
   .review-head h2 { margin: 0; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
   #review-state { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px; background: rgba(16,185,129,.18); color: var(--ok); }
   #review-state.reviewing { background: rgba(255,255,255,.08); color: var(--text-dim); }
-  .review-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .review-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .review-btn {
     min-height: 64px; padding: 12px; border-radius: 14px; border: 1px solid var(--border);
     background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 800;
@@ -655,8 +655,43 @@
     color: var(--color-slate-ash, #949ba3);
   }
 
+  /* Tebak Podium F1 panel */
+  .podium-phase-badge {
+    font-size: 11px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: var(--text-dim);
+  }
+  .podium-phase-badge.OPEN { background: rgba(61, 220, 132, 0.18); color: #3ddc84; }
+  .podium-phase-badge.LOCKED { background: rgba(255, 210, 63, 0.18); color: #ffd23f; }
+  .podium-phase-badge.RESOLVED { background: rgba(96, 165, 250, 0.2); color: #93c5fd; }
+  .podium-meta { font-size: 11px; color: var(--text-dim); margin: 0 0 10px; line-height: 1.4; }
+  .podium-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .podium-actions button { padding: 10px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .podium-actions button.primary { background: #157a55; border-color: #157a55; }
+  .podium-actions button.warn { background: #926c15; border-color: #b5891c; }
+  .podium-actions button.danger { background: var(--danger); border-color: var(--danger); }
+  .podium-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .podium-resolve-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; margin-bottom: 10px; }
+  .podium-resolve-field label { display: block; font-size: 11px; font-weight: 700; color: var(--text-dim); margin-bottom: 4px; }
+  .podium-resolve-field select { width: 100%; padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 700; }
+  .podium-resolve-btn { padding: 9px 14px; border-radius: 10px; border: none; background: var(--indigo); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .podium-feedback { margin: 0 0 8px; font-size: 11px; color: var(--text-dim); min-height: 15px; }
+  .podium-feedback.err { color: #fca5a5; }
+  .podium-winner-card { background: var(--color-dark-trench, #16181a); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .podium-winner-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 800; }
+  .podium-winner-sub { font-size: 11px; color: var(--text-dim); }
+  .podium-winner-msg { font-size: 13px; color: #fff; background: var(--panel-2); border-radius: 8px; padding: 6px 9px; word-break: break-word; user-select: text; }
+  .podium-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .podium-pick-pill { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #0f172a; }
+  .podium-pick-pill.hit { background: #3ddc84; }
+  .podium-pick-pill.near { background: #ffd23f; }
+  .podium-pick-pill.miss { background: #ff6b63; color: #fff; }
+  .podium-sublist { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .podium-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--text-dim); }
+
   @media (max-width: 520px) {
     .archive-grid, .conn-grid, .conn-notif-grid { grid-template-columns: 1fr; }
+    .podium-actions, .podium-resolve-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .review-btn { padding: 10px 6px; font-size: 13px; }
   }
 </style>
 <link rel="stylesheet" href="/design.css" />
@@ -789,6 +824,47 @@
       </div>
     </section>
 
+    <!-- Tebak Podium F1 (manual & auto-synced with theDirector) -->
+    <section id="tebak-podium-panel" class="group" data-panel-key="panel:tebakPodium">
+      <div class="group-title">
+        <span class="group-title-left">
+          <span class="drag-handle" data-drag-handle title="Geser untuk atur urutan" aria-label="Geser panel">⋮⋮</span>
+          <span>Tebak Podium F1</span>
+        </span>
+        <span class="group-title-right">
+          <span id="podium-phase-badge" class="podium-phase-badge">IDLE</span>
+          <span id="podium-count-badge" class="kind">0 peserta</span>
+          <button class="collapse-btn" type="button" data-panel-collapse="panel:tebakPodium" title="Minimize" aria-label="Minimize">▾</button>
+        </span>
+      </div>
+      <div class="panel-body">
+        <p id="podium-session-meta" class="podium-meta">Belum ada sesi Tebak Podium aktif.</p>
+        <div class="podium-actions">
+          <button id="podium-open-btn" type="button" class="primary">Buka</button>
+          <button id="podium-lock-btn" type="button" class="warn">Kunci</button>
+          <button id="podium-clear-btn" type="button">Clear Overlay</button>
+          <button id="podium-reset-btn" type="button" class="danger">Reset Sesi</button>
+        </div>
+        <div class="podium-resolve-row">
+          <div class="podium-resolve-field">
+            <label for="podium-p1-select">P1</label>
+            <select id="podium-p1-select"></select>
+          </div>
+          <div class="podium-resolve-field">
+            <label for="podium-p2-select">P2</label>
+            <select id="podium-p2-select"></select>
+          </div>
+          <div class="podium-resolve-field">
+            <label for="podium-p3-select">P3</label>
+            <select id="podium-p3-select"></select>
+          </div>
+          <button id="podium-resolve-btn" type="button" class="podium-resolve-btn">Resolve Pemenang</button>
+        </div>
+        <p id="podium-feedback" class="podium-feedback"></p>
+        <div id="podium-winner-box" class="podium-winner-card hidden"></div>
+      </div>
+    </section>
+
     <!-- Review chat notification: DOM dipertahankan supaya tombol tidak ikut di-render ulang. -->
     <section id="chat-review-panel" class="group hidden" data-panel-key="panel:chatReview">
       <div class="group-title">
@@ -806,6 +882,7 @@
         <div class="review-row">
           <button id="review-up" class="review-btn" type="button">▲ Lebih lama</button>
           <button id="review-down" class="review-btn" type="button">▼ Lebih baru</button>
+          <button id="review-latest" class="review-btn" type="button" title="Lompat ke chat terbaru">⏭ Terbaru</button>
         </div>
         <p id="review-meta" class="archive-status"></p>
       </div>
@@ -1393,6 +1470,7 @@
       const textGroups = [...usedGroups.texts].sort()
 
       syncStaticPanelCollapse('platform-connectors-panel', 'panel:platformConnectors')
+      syncStaticPanelCollapse('tebak-podium-panel', 'panel:tebakPodium')
       syncStaticPanelCollapse('chat-review-panel', 'panel:chatReview')
       syncStaticPanelCollapse('chat-archive-panel', 'panel:chatArchive')
 
@@ -1441,13 +1519,17 @@
 
       if (!editingInput) {
         const connPanel = document.getElementById('platform-connectors-panel')
+        const podiumPanel = document.getElementById('tebak-podium-panel')
         const saved = {}
         app.querySelectorAll('input[id]').forEach(inp => {
-          if (connPanel && connPanel.contains(inp)) return
+          if ((connPanel && connPanel.contains(inp)) || (podiumPanel && podiumPanel.contains(inp))) return
           saved[inp.id] = inp.type === 'checkbox' ? inp.checked : inp.value
         })
-        const focusedInConn = Boolean(connPanel && document.activeElement && connPanel.contains(document.activeElement))
-        const focusedId = !focusedInConn && document.activeElement && app.contains(document.activeElement) ? document.activeElement.id : null
+        const focusedInStatic = Boolean(
+          (connPanel && document.activeElement && connPanel.contains(document.activeElement)) ||
+          (podiumPanel && document.activeElement && podiumPanel.contains(document.activeElement))
+        )
+        const focusedId = !focusedInStatic && document.activeElement && app.contains(document.activeElement) ? document.activeElement.id : null
         const selStart = focusedId ? document.activeElement.selectionStart : null
 
         let anyReplaced = false
@@ -1487,12 +1569,14 @@
 
       const targetOrder = orderedPanelKeys([
         'panel:platformConnectors',
+        'panel:tebakPodium',
         'panel:chatReview',
         'panel:chatArchive',
         ...specs.map(s => s.key),
       ])
       const nodeForKey = (key) => {
         if (key === 'panel:platformConnectors') return document.getElementById('platform-connectors-panel')
+        if (key === 'panel:tebakPodium') return document.getElementById('tebak-podium-panel')
         if (key === 'panel:chatReview') return document.getElementById('chat-review-panel')
         if (key === 'panel:chatArchive') return document.getElementById('chat-archive-panel')
         return dynamicPanelNodes.get(key)
@@ -1883,6 +1967,7 @@
       const meta = document.getElementById('review-meta')
       const up = document.getElementById('review-up')
       const down = document.getElementById('review-down')
+      const latest = document.getElementById('review-latest')
       const total = Math.max(0, Number(notif.reviewTotal) || 0)
       const reviewing = notif.reviewing === true
       state.textContent = reviewing ? 'REVIEW' : 'LIVE'
@@ -1890,6 +1975,7 @@
       const queueLen = Number(notif.queueLength) || 0
       up.disabled = total === 0 || (reviewing && notif.reviewIndex <= 0)
       down.disabled = !reviewing && queueLen === 0
+      if (latest) latest.disabled = !reviewing && queueLen === 0
       meta.textContent = reviewing
         ? `Chat ${Number(notif.reviewIndex) + 1} / ${total} · antre ${queueLen}`
         : `Chat terbaru · antre ${queueLen}`
@@ -1921,6 +2007,7 @@
     function initChatReview() {
       document.getElementById('review-up').addEventListener('click', () => stepChatReview('up'))
       document.getElementById('review-down').addEventListener('click', () => stepChatReview('down'))
+      document.getElementById('review-latest')?.addEventListener('click', () => stepChatReview('latest'))
       syncChatReview()
       setInterval(() => {
         if (!document.getElementById('chat-review-panel').classList.contains('hidden')) syncChatReview()
@@ -2176,6 +2263,274 @@
       setInterval(loadPlatformConnectorStatus, 4000)
     }
 
+    // ─── Tebak Podium F1 ──────────────────────────────────────────────────
+    let podiumDriversSig = ''
+    let podiumLastActualSig = ''
+
+    function formatPodiumWib(ts) {
+      if (!Number.isFinite(ts)) return ''
+      try {
+        return new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }).format(new Date(ts)) + ' WIB'
+      } catch {
+        return ''
+      }
+    }
+
+    function setPodiumFeedback(text, isErr = false) {
+      const el = document.getElementById('podium-feedback')
+      if (!el) return
+      el.textContent = text || ''
+      el.classList.toggle('err', Boolean(isErr))
+    }
+
+    function populatePodiumSelects(drivers, actualPodium) {
+      const sig = JSON.stringify((drivers || []).map(d => d.tla))
+      const selects = ['podium-p1-select', 'podium-p2-select', 'podium-p3-select']
+        .map(id => document.getElementById(id))
+        .filter(Boolean)
+      if (selects.length !== 3) return
+
+      if (sig !== podiumDriversSig) {
+        podiumDriversSig = sig
+        const savedVals = selects.map(s => s.value)
+        selects.forEach((sel, idx) => {
+          sel.replaceChildren()
+          const placeholder = document.createElement('option')
+          placeholder.value = ''
+          placeholder.textContent = `— P${idx + 1} —`
+          sel.appendChild(placeholder)
+          for (const d of drivers || []) {
+            const opt = document.createElement('option')
+            opt.value = d.tla
+            opt.textContent = d.fullName ? `${d.tla} · ${d.fullName}` : d.tla
+            sel.appendChild(opt)
+          }
+          if (savedVals[idx]) sel.value = savedVals[idx]
+        })
+      }
+
+      const actualSig = Array.isArray(actualPodium) ? actualPodium.join(',') : ''
+      if (actualSig && actualSig !== podiumLastActualSig) {
+        podiumLastActualSig = actualSig
+        selects.forEach((sel, idx) => {
+          if (actualPodium[idx]) sel.value = actualPodium[idx]
+        })
+      }
+      if (!actualSig) podiumLastActualSig = ''
+    }
+
+    function buildPodiumPickPills(picks, statuses) {
+      const wrap = document.createElement('div')
+      wrap.className = 'podium-pills'
+      ;(picks || []).forEach((tla, idx) => {
+        const pill = document.createElement('span')
+        const st = statuses?.[idx] || 'miss'
+        pill.className = `podium-pick-pill ${st}`
+        pill.textContent = `P${idx + 1}: ${tla}`
+        wrap.appendChild(pill)
+      })
+      return wrap
+    }
+
+    let lastPodiumRenderSig = ''
+
+    function renderTebakPodium(snap) {
+      if (!snap) return
+      const sig = JSON.stringify(snap)
+      if (sig === lastPodiumRenderSig) return
+      lastPodiumRenderSig = sig
+      const phaseBadge = document.getElementById('podium-phase-badge')
+      const countBadge = document.getElementById('podium-count-badge')
+      const metaEl = document.getElementById('podium-session-meta')
+      const openBtn = document.getElementById('podium-open-btn')
+      const lockBtn = document.getElementById('podium-lock-btn')
+      const clearBtn = document.getElementById('podium-clear-btn')
+      const resolveBtn = document.getElementById('podium-resolve-btn')
+      const winnerBox = document.getElementById('podium-winner-box')
+
+      const phase = snap.phase || 'IDLE'
+      if (phaseBadge) {
+        phaseBadge.textContent = phase
+        phaseBadge.className = `podium-phase-badge ${phase}`
+      }
+      if (countBadge) {
+        countBadge.textContent = `${Number(snap.count || 0)} peserta`
+      }
+      if (metaEl) {
+        if (phase === 'IDLE') {
+          metaEl.textContent = 'Belum ada sesi Tebak Podium aktif.'
+        } else {
+          const parts = []
+          if (snap.raceMeta?.sessionName) parts.push(snap.raceMeta.sessionName)
+          if (snap.raceMeta?.raceId) parts.push(snap.raceMeta.raceId)
+          if (snap.openedAt) parts.push(`Buka ${formatPodiumWib(snap.openedAt)}`)
+          if (snap.lockedAt) parts.push(`Kunci ${formatPodiumWib(snap.lockedAt)}`)
+          metaEl.textContent = parts.join(' · ') || 'Sesi aktif'
+        }
+      }
+
+      if (openBtn) openBtn.disabled = phase === 'OPEN'
+      if (lockBtn) lockBtn.disabled = phase !== 'OPEN'
+      if (clearBtn) clearBtn.disabled = !snap.overlayVisible
+      if (resolveBtn) resolveBtn.textContent = phase === 'RESOLVED' ? 'Koreksi P1–P3' : 'Resolve Pemenang'
+
+      populatePodiumSelects(snap.drivers || [], snap.actualPodium)
+
+      if (!winnerBox) return
+      winnerBox.replaceChildren()
+      if (phase !== 'RESOLVED') {
+        winnerBox.classList.add('hidden')
+        return
+      }
+      winnerBox.classList.remove('hidden')
+
+      const actualText = Array.isArray(snap.actualPodium)
+        ? `Hasil: 1.${snap.actualPodium[0]}  2.${snap.actualPodium[1]}  3.${snap.actualPodium[2]}`
+        : ''
+
+      if (!snap.winner) {
+        const title = document.createElement('div')
+        title.className = 'podium-winner-head'
+        title.textContent = 'Belum ada yang tepat menebak podium kali ini'
+        winnerBox.appendChild(title)
+        if (actualText) {
+          const sub = document.createElement('div')
+          sub.className = 'podium-winner-sub'
+          sub.textContent = actualText
+          winnerBox.appendChild(sub)
+        }
+      } else {
+        const w = snap.winner
+        const head = document.createElement('div')
+        head.className = 'podium-winner-head'
+        const nameSpan = document.createElement('span')
+        const tag = w.platform === 'youtube' ? '[YT]' : '[TT]'
+        const author = w.author?.startsWith('@') ? w.author : `@${w.author || 'viewer'}`
+        nameSpan.textContent = `🏆 ${tag} ${author}`
+        const scoreSpan = document.createElement('span')
+        scoreSpan.textContent = `${w.score}/10 pts (${w.exactCount} tepat)`
+        head.appendChild(nameSpan)
+        head.appendChild(scoreSpan)
+        winnerBox.appendChild(head)
+
+        const sub = document.createElement('div')
+        sub.className = 'podium-winner-sub'
+        const wib = snap.winnerChatHistory?.current?.tsWib || formatPodiumWib(w.ts)
+        sub.textContent = `${wib}${actualText ? ` · ${actualText}` : ''}`
+        winnerBox.appendChild(sub)
+
+        winnerBox.appendChild(buildPodiumPickPills(w.picks, w.statuses))
+
+        const msgEl = document.createElement('div')
+        msgEl.className = 'podium-winner-msg'
+        msgEl.textContent = w.rawMessage || ''
+        winnerBox.appendChild(msgEl)
+
+        const revisions = snap.winnerChatHistory?.revisions || []
+        if (revisions.length > 0) {
+          const revWrap = document.createElement('div')
+          revWrap.className = 'podium-sublist'
+          const revTitle = document.createElement('div')
+          revTitle.className = 'podium-winner-sub'
+          revTitle.textContent = `Revisi sebelumnya (${revisions.length}):`
+          revWrap.appendChild(revTitle)
+          for (const rev of revisions.slice().reverse()) {
+            const row = document.createElement('div')
+            row.className = 'podium-subrow'
+            const left = document.createElement('span')
+            left.textContent = `${rev.picks.join('-')} · "${rev.rawMessage}"`
+            const right = document.createElement('span')
+            right.textContent = rev.tsWib || formatPodiumWib(rev.ts)
+            row.appendChild(left)
+            row.appendChild(right)
+            revWrap.appendChild(row)
+          }
+          winnerBox.appendChild(revWrap)
+        }
+      }
+
+      const runners = Array.isArray(snap.runnerUps) ? snap.runnerUps : []
+      if (runners.length > 0) {
+        const list = document.createElement('div')
+        list.className = 'podium-sublist'
+        const title = document.createElement('div')
+        title.className = 'podium-winner-sub'
+        title.textContent = 'Top Runner-Up:'
+        list.appendChild(title)
+        for (const r of runners) {
+          const row = document.createElement('div')
+          row.className = 'podium-subrow'
+          const left = document.createElement('span')
+          const tag = r.platform === 'youtube' ? '[YT]' : '[TT]'
+          left.textContent = `${tag} ${r.author} (${r.picks.join('-')})`
+          const right = document.createElement('span')
+          right.textContent = `${r.score} pts · ${formatPodiumWib(r.ts)}`
+          row.appendChild(left)
+          row.appendChild(right)
+          list.appendChild(row)
+        }
+        winnerBox.appendChild(list)
+      }
+    }
+
+    async function postPodiumAction(path, body) {
+      setPodiumFeedback('')
+      try {
+        const res = await fetch(path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body || {}),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || data.ok === false) {
+          setPodiumFeedback(data.message || `Gagal (${res.status})`, true)
+          return
+        }
+        if (data.state) renderTebakPodium(data.state)
+      } catch (err) {
+        setPodiumFeedback(err?.message || 'Gagal menghubungi server', true)
+      }
+    }
+
+    async function loadPodiumState() {
+      try {
+        const res = await fetch('/api/podium/state')
+        if (!res.ok) return
+        renderTebakPodium(await res.json())
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    function initTebakPodium() {
+      document.getElementById('podium-open-btn')?.addEventListener('click', () => postPodiumAction('/api/podium/open', { source: 'manual' }))
+      document.getElementById('podium-lock-btn')?.addEventListener('click', () => postPodiumAction('/api/podium/lock', { source: 'manual' }))
+      document.getElementById('podium-clear-btn')?.addEventListener('click', () => postPodiumAction('/api/podium/clear', {}))
+      document.getElementById('podium-reset-btn')?.addEventListener('click', () => {
+        if (window.confirm('Reset sesi Tebak Podium aktif ke IDLE?')) {
+          postPodiumAction('/api/podium/reset', {})
+        }
+      })
+      document.getElementById('podium-resolve-btn')?.addEventListener('click', () => {
+        const p1 = document.getElementById('podium-p1-select')?.value || ''
+        const p2 = document.getElementById('podium-p2-select')?.value || ''
+        const p3 = document.getElementById('podium-p3-select')?.value || ''
+        if (!p1 || !p2 || !p3) {
+          setPodiumFeedback('Pilih P1, P2, dan P3 terlebih dahulu', true)
+          return
+        }
+        postPodiumAction('/api/podium/resolve', { actual: [p1, p2, p3], source: 'manual' })
+      })
+      loadPodiumState()
+      setInterval(loadPodiumState, 1500)
+    }
+
     async function init() {
       const groups = await scanUsedGroups()
       usedGroups = groups
@@ -2184,6 +2539,7 @@
       applyChatArchiveVisibility()
       applyChatReviewVisibility()
       initPlatformConnector()
+      initTebakPodium()
       await syncControlState()
       setInterval(syncControlState, POLL_MS)
       // Tick lokal buat display timer yang sedang running, tanpa nunggu poll 1 detik

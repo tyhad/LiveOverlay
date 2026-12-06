@@ -1,5 +1,44 @@
-import { WebcastEvent, ControlEvent, TikTokLiveConnection } from 'tiktok-live-connector'
+import { WebcastEvent, ControlEvent, TikTokLiveConnection, UserOfflineError } from 'tiktok-live-connector'
 import type { ChatBadge, PlatformStatus, TopViewerEntry } from '../chat-types'
+import { logError, logInfo } from '../error-log'
+
+/** Pesan yang bisa dibaca dari error library: Error, ErrorEvent WebSocket
+ *  (message ada di prototype, jadi JSON.stringify cuma memberi {isTrusted}),
+ *  atau wrapper `{ info, exception }` dari ControlEvent.ERROR. */
+export function describeTikTokError(err: any): string {
+  const inner = err?.exception ?? err
+  const msg = typeof inner?.message === 'string' && inner.message
+    ? inner.message
+    : (typeof inner === 'string' ? inner : '')
+  const info = typeof err?.info === 'string' ? err.info : ''
+  if (info && msg) return `${info}: ${msg}`
+  return msg || info || String(err)
+}
+
+let wsGuardWarned = false
+
+/** Shim `ws` di Bun meng-emit 'error' DUA KALI saat handshake WebSocket ditolak.
+ *  Selama connect, tiktok-live-connector hanya memasang once('error'), jadi emit
+ *  kedua tidak punya listener -> "Unhandled error. (ErrorEvent ...)" -> seluruh
+ *  server mati. Listener permanen ini menyerap emit kedua; connect() tetap
+ *  di-reject lewat listener milik library sehingga auto-reconnect tetap jalan.
+ *  Bergantung pada field internal `_wsClientProvider` (tiktok-live-connector 2.4.x). */
+export function guardWebSocketErrors(conn: any): boolean {
+  const provider = conn?._wsClientProvider
+  if (typeof provider !== 'function') {
+    if (!wsGuardWarned) {
+      wsGuardWarned = true
+      logInfo('tiktok.connector', 'WS_ERROR_GUARD_UNAVAILABLE', { reason: '_wsClientProvider missing' })
+    }
+    return false
+  }
+  conn._wsClientProvider = (params: unknown) => {
+    const ws = provider.call(conn, params)
+    ws?.on?.('error', () => {})
+    return ws
+  }
+  return true
+}
 
 export interface TikTokChatPayload {
   platform: 'tiktok'
@@ -95,6 +134,7 @@ export class TikTokConnector {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private backoffAttempt = 0
   private intentionalDisconnect = false
+  private generation = 0
   private status: PlatformStatus = {
     enabled: false,
     running: false,
@@ -104,6 +144,12 @@ export class TikTokConnector {
   }
 
   constructor(private options: TikTokConnectorOptions) {}
+
+  private emitStats(stats: TikTokStatsPayload): void {
+    Promise.resolve(this.options.onStats?.(stats)).catch((err) => {
+      logError('tiktok.onStats', err, { username: this.username })
+    })
+  }
 
   getStatus(): PlatformStatus {
     return { ...this.status }
@@ -126,6 +172,7 @@ export class TikTokConnector {
     }
 
     this.stopConnectionOnly()
+    const gen = ++this.generation
     this.username = username
     this.status.enabled = true
     this.status.running = false
@@ -133,15 +180,20 @@ export class TikTokConnector {
     this.status.lastError = null
     this.intentionalDisconnect = false
 
+    const connOptions = { processInitialData: false }
     const conn = this.options.connectionFactory
-      ? this.options.connectionFactory(username, {})
-      : new TikTokLiveConnection(username, {})
+      ? this.options.connectionFactory(username, connOptions)
+      : new TikTokLiveConnection(username, connOptions)
     this.conn = conn
+    guardWebSocketErrors(conn)
 
     conn.on(WebcastEvent.CHAT, (data: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       const author = data.user?.nickname || data.user?.uniqueId || 'viewer'
       const message = data.content || ''
-      const msgId = String(data.msgId || `${author}:${message}:${Math.floor(Date.now() / 1000)}`)
+      const rawMsgId = data?.common?.msgId || data?.msgId
+      const createTime = data?.common?.createTime
+      const msgId = String(rawMsgId || `${author}:${message}:${createTime || Math.floor(Date.now() / 10_000)}`)
       const avatar = extractTikTokAvatar(data.user)
       const badges = extractTikTokBadges(data)
       this.status.lastSuccessAt = new Date().toISOString()
@@ -157,17 +209,19 @@ export class TikTokConnector {
     })
 
     conn.on(WebcastEvent.LIKE, (data: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       const likeCount = Number(data.total)
       if (Number.isFinite(likeCount)) {
-        void this.options.onStats?.({ likeCount })
+        this.emitStats({ likeCount })
       }
     })
 
     conn.on(WebcastEvent.ROOM_USER, (data: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       const viewerCount = Number(data.total)
       if (Number.isFinite(viewerCount)) {
         this.status.viewerCount = viewerCount
-        void this.options.onStats?.({ viewerCount })
+        this.emitStats({ viewerCount })
       }
       const rawRanks = Array.isArray(data.ranks)
         ? data.ranks
@@ -192,6 +246,7 @@ export class TikTokConnector {
     })
 
     conn.on(WebcastEvent.FOLLOW, (data: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       const u = data?.user || {}
       const author = u.nickname || u.uniqueId || 'viewer'
       const msgId = String(data?.common?.msgId || data?.msgId || `follow:${author}:${Math.floor(Date.now() / 1000)}`)
@@ -207,6 +262,7 @@ export class TikTokConnector {
     })
 
     conn.on(WebcastEvent.MEMBER, (data: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       const u = data?.user || {}
       const author = u.nickname || u.uniqueId || 'viewer'
       const msgId = String(data?.common?.msgId || data?.msgId || `join:${author}:${Math.floor(Date.now() / 1000)}`)
@@ -222,34 +278,46 @@ export class TikTokConnector {
     })
 
     conn.on(WebcastEvent.STREAM_END, () => {
+      if (gen !== this.generation || this.conn !== conn) return
       this.intentionalDisconnect = true
       this.status.running = false
       this.status.isLive = false
-      void this.options.onStats?.({ isLive: false })
+      this.emitStats({ isLive: false })
       // Stream selesai bukan alasan berhenti mencoba: live berikutnya harus
       // tersambung tanpa klik Simpan/Start.
-      this.scheduleReconnect()
+      this.scheduleReconnect(gen)
     })
 
     conn.on(ControlEvent.DISCONNECTED, () => {
+      if (gen !== this.generation || this.conn !== conn) return
       this.status.running = false
       this.status.isLive = false
       if (!this.intentionalDisconnect && this.status.enabled) {
-        this.scheduleReconnect()
+        logInfo('tiktok.connector', 'DISCONNECTED', { username })
+        this.scheduleReconnect(gen)
       }
     })
 
     conn.on(ControlEvent.ERROR, (err: any) => {
-      const msg = err instanceof Error ? err.message : String(err)
-      this.status.lastError = msg
+      if (gen !== this.generation || this.conn !== conn) return
+      this.status.lastError = describeTikTokError(err)
+      // Gagal connect sudah dicatat oleh .catch() di bawah; jangan dobel.
+      if (err?.info === 'Error while connecting') return
+      const inner = err?.exception ?? err
+      logError('tiktok.connector', inner instanceof Error ? inner : describeTikTokError(err), {
+        username,
+        ...(err?.info ? { info: err.info } : {}),
+      })
     })
 
     conn.connect().then((state: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       this.status.running = true
       this.status.isLive = true
       this.status.lastSuccessAt = new Date().toISOString()
       this.status.lastError = null
       this.backoffAttempt = 0
+      logInfo('tiktok.connector', 'CONNECTED', { username })
 
       const roomInfoRaw = state?.roomInfo || (conn as any).roomInfo || {}
       const roomInfo = roomInfoRaw?.data || roomInfoRaw
@@ -259,7 +327,7 @@ export class TikTokConnector {
       const likeCount = Number.isFinite(roomInfo?.like_count) ? roomInfo.like_count : undefined
       if (viewerCount !== undefined) this.status.viewerCount = viewerCount
 
-      void this.options.onStats?.({
+      this.emitStats({
         platform: 'TikTok Live',
         username: `@${owner.display_id || username}`,
         displayName: owner.nickname || owner.display_id || username,
@@ -269,36 +337,47 @@ export class TikTokConnector {
         ...(likeCount !== undefined ? { likeCount } : {}),
       })
     }).catch((err: any) => {
+      if (gen !== this.generation || this.conn !== conn) return
       this.status.running = false
       this.status.isLive = false
-      const msg = err instanceof Error ? err.message : String(err)
-      this.status.lastError = msg
+      this.status.lastError = describeTikTokError(err)
+      if (err instanceof UserOfflineError) {
+        // Kondisi normal (belum/sudah selesai live): satu baris, tanpa stack trace.
+        logInfo('tiktok.connector', 'OFFLINE', { username })
+      } else {
+        logError('tiktok.connector', err instanceof Error ? err : describeTikTokError(err), { username })
+      }
       if (this.status.enabled && !this.intentionalDisconnect) {
-        this.scheduleReconnect()
+        this.scheduleReconnect(gen)
       }
     })
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(gen = this.generation): void {
+    if (gen !== this.generation) return
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     this.backoffAttempt++
     const delayMs = Math.min(300_000, 5_000 * Math.pow(2, this.backoffAttempt - 1))
     console.warn(`[tiktok-connector] Connect failed/disconnected. Retrying in ${delayMs / 1000}s (attempt ${this.backoffAttempt})...`)
+    logInfo('tiktok.connector', 'SCHEDULE_RECONNECT', { username: this.username, delayMs, attempt: this.backoffAttempt })
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
-      if (this.status.enabled) {
-        this.start(this.username)
-      }
+      if (gen !== this.generation || !this.status.enabled) return
+      this.start(this.username)
     }, delayMs)
   }
 
   private stopConnectionOnly(): void {
+    this.generation += 1
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
     if (this.conn) {
       this.intentionalDisconnect = true
+      if (typeof this.conn.removeAllListeners === 'function') {
+        try { this.conn.removeAllListeners() } catch {}
+      }
       try { this.conn.disconnect() } catch {}
       this.conn = null
     }

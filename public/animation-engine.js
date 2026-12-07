@@ -424,6 +424,10 @@
     return timeline;
   }
 
+  function getTimeline(elementId) {
+    return timelineRegistry.get(elementId)?.timeline || null;
+  }
+
   /**
    * Hentikan & buang timeline milik satu elemen (dipanggil saat elemen dihapus,
    * scene diganti, atau sebelum rebuild timeline baru untuk elemen yang sama).
@@ -462,6 +466,7 @@
     buildEnterTimeline,
     buildLoopTimeline,
     buildTransitionTimeline,
+    getTimeline,
     killTimeline,
     killAllTimelines,
     _timelineRegistry: timelineRegistry, // exposed untuk debugging/testing manual di console

@@ -6,16 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>LiveOverlay - Stream Overlay Renderer</title>
   <!-- GSAP Animation Engine -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="/vendor/gsap.min.js"></script>
   <script src="/animation-engine.js"></script>
   <script src="/f1-radio-theme.js"></script>
   <script src="/chat-format.js"></script>
   <script src="/text-binding.js"></script>
-  <!-- Google Fonts for Stream Overlays -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Anton&family=Racing+Sans+One&family=Titillium+Web:wght@600;700;900&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+  <!-- Local Fonts for Stream Overlays -->
+  <link rel="stylesheet" href="/fonts.css">
   
   <style>
     * {
@@ -1009,6 +1006,7 @@
 
     function renderScene(scene) {
       if (!scene || !scene.elements) return
+      currentScene = scene
       scaleViewport()
       const visibleElements = scene.elements
       const visibleIds = new Set(visibleElements.map(el => el.id))
@@ -1091,7 +1089,11 @@
           } else if (existing.animationSignature !== nextAnimSignature) {
             applyElementBox(existing.node, el, hasChildren)
             AnimationEngine.setStateBaseline(existing.node, el, target)
-            AnimationEngine.buildEnterTimeline(el.id, existing.node, nextAnimConfig, el, target)
+            const enterTl = AnimationEngine.buildEnterTimeline(el.id, existing.node, nextAnimConfig, el, target)
+            if (enterTl && !el.stateBinding?.enabled) {
+              if (isObsSourceInactive()) enterTl.pause(0)
+              else enterTl.progress(0)
+            }
             existing.stateVisible = nextVisible
             applyRecordVisibility(existing, el)
             existing.animationSignature = nextAnimSignature
@@ -1127,7 +1129,11 @@
         const initialTarget = getElementStateTarget(el, state)
         const signature = computeAnimationSignature(nextAnimConfig, state, initialTarget)
         AnimationEngine.setStateBaseline(div, el, initialTarget)
-        AnimationEngine.buildEnterTimeline(el.id, div, nextAnimConfig, el, initialTarget)
+        const enterTl = AnimationEngine.buildEnterTimeline(el.id, div, nextAnimConfig, el, initialTarget)
+        if (enterTl && !el.stateBinding?.enabled) {
+          if (isObsSourceInactive()) enterTl.pause(0)
+          else enterTl.progress(0)
+        }
         const record = renderedElements.get(el.id)
         record.currentState = state
         record.animationSignature = signature
@@ -1232,6 +1238,7 @@
           if (text !== lastSceneHash || isInitial) {
             lastSceneHash = text
             currentScene = JSON.parse(text)
+            updateSceneNeeds(currentScene)
             // PERF: tunda DOM write ke awal frame render berikutnya, supaya browser
             // bisa gabungkan dengan siklus render alami (bukan menyisip di tengah
             // microtask fetch, yang berisiko memicu layout di waktu kurang optimal).
@@ -1266,7 +1273,7 @@
         if (text !== lastF1DataHash || isInitial) {
           lastF1DataHash = text
           f1Data = JSON.parse(text)
-          if (currentScene) renderScene(currentScene)
+          if (currentScene) requestAnimationFrame(() => renderScene(currentScene))
         }
       } catch (err) {
         console.error('Failed to sync F1 data:', err)
@@ -1290,30 +1297,125 @@
       }
     }
 
+    // ─── Smart per-scene polling & OBS Browser Source lifecycle ─────────────
+    let sceneNeeds = { chat: false, f1Data: false, controlState: false, liveStats: false, platformConfig: false }
+
+    function computeSceneNeeds(scene) {
+      const needs = { chat: false, f1Data: false, controlState: false, liveStats: false, platformConfig: false }
+      const elements = Array.isArray(scene?.elements) ? scene.elements : []
+      for (const el of elements) {
+        const tb = el?.textBinding
+        const sb = el?.stateBinding
+        if (tb?.enabled) {
+          const src = tb.source
+          if (src === 'chat') {
+            needs.chat = true
+            needs.platformConfig = true
+            if (tb.displayStyle === 'f1Radio') needs.f1Data = true
+          } else if (src === 'f1data') {
+            needs.f1Data = true
+          } else if (src === 'counter' || src === 'eventState' || src === 'text' || src === 'timer') {
+            needs.controlState = true
+            if (src === 'text') needs.platformConfig = true
+          } else if (src !== 'clock') {
+            const f = tb.field
+            if (f === 'statusTiktok' || f === 'statusYoutube' || f === 'viewerTiktok' || f === 'viewerYoutube') {
+              needs.chat = true
+            } else if (f === 'latestChatAuthor' || f === 'latestChatMessage') {
+              needs.chat = true
+              needs.liveStats = true
+            } else {
+              needs.liveStats = true
+            }
+          }
+        }
+        if (sb?.enabled) {
+          if (sb.source === 'chatNotif' || sb.source === 'joinNotif') needs.chat = true
+          else if (sb.source === 'counter' || sb.source === 'eventState') needs.controlState = true
+        }
+      }
+      return needs
+    }
+
+    function updateSceneNeeds(scene) {
+      const prev = sceneNeeds
+      const next = computeSceneNeeds(scene)
+      sceneNeeds = next
+      if (next.chat && !prev.chat) syncChatFeed()
+      if (next.controlState && !prev.controlState) syncControlState(true)
+      if (next.liveStats && !prev.liveStats) syncLiveStats(true)
+      if (next.f1Data && !prev.f1Data) syncF1Data(true)
+      if (next.platformConfig && !prev.platformConfig) syncPlatformConnectorConfig()
+    }
+
+    let obsSourceActive = null
+    let obsSourceVisible = null
+    let lastObsActivateAt = -Infinity
+
+    function isObsSourceInactive() {
+      if (obsSourceActive === null && obsSourceVisible === null) return false
+      return obsSourceActive !== true && obsSourceVisible !== true
+    }
+
+    function handleObsSourceActivate() {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (now - lastObsActivateAt < 150) return
+      lastObsActivateAt = now
+      if (!currentScene) return
+      renderScene(currentScene)
+      for (const el of currentScene.elements || []) {
+        if (el.stateBinding?.enabled) continue
+        const tl = AnimationEngine.getTimeline?.(el.id)
+        if (tl) tl.restart(true)
+      }
+      if (sceneNeeds.chat) syncChatFeed()
+    }
+
+    function handleObsSourceDeactivate() {
+      lastObsActivateAt = -Infinity
+      if (!currentScene) return
+      for (const el of currentScene.elements || []) {
+        if (el.stateBinding?.enabled) continue
+        const tl = AnimationEngine.getTimeline?.(el.id)
+        if (tl) tl.pause(0)
+      }
+    }
+
+    window.addEventListener('obsSourceActiveChanged', (event) => {
+      const next = Boolean(event?.detail?.active)
+      const prev = obsSourceActive
+      obsSourceActive = next
+      if (next && prev !== true) handleObsSourceActivate()
+      else if (!next && isObsSourceInactive()) handleObsSourceDeactivate()
+    })
+
+    window.addEventListener('obsSourceVisibleChanged', (event) => {
+      const next = Boolean(event?.detail?.visible)
+      const prev = obsSourceVisible
+      obsSourceVisible = next
+      if (next && prev !== true) handleObsSourceActivate()
+      else if (!next && isObsSourceInactive()) handleObsSourceDeactivate()
+    })
+
     window.addEventListener('resize', scaleViewport)
 
     document.addEventListener('DOMContentLoaded', () => {
       scaleViewport()
-      syncLiveStats(true)
-      syncF1Data(true)
       syncScene(true)
-      syncControlState(true)
-      syncPlatformConnectorConfig()
-      syncChatFeed()
 
       // PERF: offset waktu MULAI tiap interval polling (bukan mengubah frekuensinya),
       // supaya syncScene & syncLiveStats (sama-sama tiap 2 detik) tidak selalu
       // menumpuk trigger renderScene() di momen yang persis sama. Ini menyebar
       // beban kerja main thread lebih rata sepanjang waktu.
       setTimeout(() => setInterval(() => syncScene(false), 2000), 0)
-      setTimeout(() => setInterval(() => syncLiveStats(false), 2000), 300)
-      setTimeout(() => setInterval(() => syncF1Data(false), 30000), 600)
-      setTimeout(() => setInterval(syncPlatformConnectorConfig, 5000), 900)
+      setTimeout(() => setInterval(() => { if (sceneNeeds.liveStats) syncLiveStats(false) }, 2000), 300)
+      setTimeout(() => setInterval(() => { if (sceneNeeds.f1Data) syncF1Data(false) }, 30000), 600)
+      setTimeout(() => setInterval(() => { if (sceneNeeds.platformConfig) syncPlatformConnectorConfig() }, 5000), 900)
       // Feed chat dipoll ±500ms: cukup responsif untuk notif, jauh lebih murah
       // daripada polling per pesan. Burst di-throttle saat render lewat rAF.
-      setTimeout(() => setInterval(syncChatFeed, CHAT_FEED_INTERVAL_MS), 200)
+      setTimeout(() => setInterval(() => { if (sceneNeeds.chat) syncChatFeed() }, CHAT_FEED_INTERVAL_MS), 200)
       // Mulai dari 500ms; turunkan ke 300ms kalau masih kerasa lag pas dites riil live.
-      setTimeout(() => setInterval(() => syncControlState(false), 500), 150)
+      setTimeout(() => setInterval(() => { if (sceneNeeds.controlState) syncControlState(false) }, 500), 150)
 
       // Tick per 1 detik khusus elemen jam (clock) & timer yang sedang running, tanpa
       // re-render scene penuh — elapsed timer dihitung live di sini, tidak nunggu poll

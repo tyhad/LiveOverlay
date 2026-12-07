@@ -1598,6 +1598,16 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
     set.headers['Cache-Control'] = 'no-cache'
     return file
   })
+  .get('/vendor/gsap.min.js', async ({ set }) => {
+    const file = Bun.file('node_modules/gsap/dist/gsap.min.js')
+    if (!(await file.exists())) {
+      set.status = 404
+      return 'Not found'
+    }
+    set.headers['Content-Type'] = 'application/javascript; charset=utf-8'
+    set.headers['Cache-Control'] = 'public, max-age=86400'
+    return file
+  })
   .use(
     staticPlugin({
       assets: 'public',

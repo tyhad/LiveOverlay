@@ -50,7 +50,7 @@ Halaman `/control` untuk mengubah Counter, Event State, Timer, dan Text secara l
 - 🛡️ **Logging Otomatis & Crash Guard**: Error, crash tak terduga, koneksi platform, transisi Tebak Podium, dan heartbeat 5 menit dicatat otomatis ke `logs/liveoverlay-YYYY-MM-DD.log` dengan auto-prune **14 hari** dan batas **2 MB/hari**.
 - 🔄 **Real-Time Auto Sync**: Overlay otomatis mendeteksi perubahan dari editor tanpa perlu refresh OBS Browser Source.
 - 🔒 **Local Binding & Secure**: Server secara default hanya terikat ke `127.0.0.1` (localhost).
-- 📦 **Tailwind CSS Lokal**: CSS dikompilasi lokal (`public/styles.css`) sehingga tidak bergantung CDN. Catatan: **GSAP dan Google Fonts masih dimuat dari CDN**, jadi editor dan overlay butuh koneksi internet (lihat bagian *Known Limitations* di bawah).
+- 📦 **Tailwind CSS, GSAP & Font Lokal**: CSS Tailwind (`public/styles.css`), GSAP (`/vendor/gsap.min.js`), dan 5 font lokal (`public/fonts.css` + `public/fonts/`) disajikan langsung dari server lokal — editor, overlay, dan Control Panel tetap berjalan penuh tanpa koneksi internet/CDN.
 
 ---
 
@@ -172,8 +172,8 @@ State Control Panel disimpan di `control-state.json` (diabaikan Git, template di
    - **URL**: `http://localhost:3000/overlay.html?scene=default` (ganti `default` dengan ID scene yang ingin ditampilkan)
    - **Width / Height**: sesuaikan dengan ukuran kanvas scene tersebut (lihat Canvas Settings di editor)
    - **Custom CSS**: *(Biarkan kosong atau default)*
-   - **Shutdown source when not visible**: Centang (opsional)
-   - **Refresh browser when scene becomes active**: Centang (opsional)
+   - **Shutdown source when not visible**: Biarkan **tidak dicentang** untuk scene bertimed/one-shot seperti *Outro* (LiveOverlay akan mereset & memutar ulang animasi dari `t = 0` secara otomatis lewat event lifecycle OBS tanpa reload).
+   - **Refresh browser when scene becomes active**: Biarkan **tidak dicentang** agar perpindahan scene instan (0ms delay) dan animasi sinkron presisi dengan video/transisi OBS.
 5. Klik **OK**. Overlay transparan akan muncul di kanvas OBS dengan animasi GSAP yang halus, sesuai desain yang Anda susun di editor.
 
 **Multi-output**: Untuk menampilkan scene berbeda secara bersamaan (misal portrait TikTok + landscape YouTube), tambahkan Browser Source baru dengan `?scene=` yang berbeda. Setiap instance overlay independen dan tetap tersinkron real-time.
@@ -250,7 +250,7 @@ Editor dan Control Panel akan meminta secret saat aksi perubahan pertama dilakuk
 ## ⚠️ Known Limitations
 
 - **Browser Source dimension tidak auto-sync** ke Canvas Settings scene — kamu perlu set manual dimensi Browser Source di OBS/TikTok Studio supaya sesuai ukuran scene (misal 1080×1920 untuk portrait).
-- **GSAP dan Google Fonts dimuat dari CDN** (`cdnjs.cloudflare.com`, `fonts.googleapis.com`) di editor, overlay, dan Control Panel. Tanpa koneksi internet, animasi tidak berjalan dan font jatuh ke font sistem. Hanya CSS Tailwind yang dikompilasi lokal.
+- **GSAP dan seluruh font dimuat secara lokal** (`/vendor/gsap.min.js`, `/fonts.css`, dan `public/fonts/*.woff2`) sehingga editor, overlay, dan Control Panel tidak lagi bergantung pada CDN eksternal maupun koneksi internet.
 - **Binding counter non-`eq`** (`neq`/`gt`/`gte`/`lt`/`lte`) dari scene lama tidak bisa dimigrasi ke State Binding dan perlu diatur ulang manual — lihat [Upgrade dari Versi Lama](#upgrade-dari-versi-lama).
 - **YouTube Data API punya kuota harian.** Isi `videoId` kalau sudah tahu supaya connector tidak perlu mencari lewat `channelId` (pencarian memakai kuota lebih banyak). Sisa/pemakaian kuota hari ini terlihat di panel connector.
 - **Chat archive bisa berisi username penonton.** Jika `SETTINGS_SECRET` aktif, endpoint GET arsip juga meminta secret; jangan membuka `/control` ke jaringan publik.

@@ -25,7 +25,7 @@ function bootOverlay() {
   w.setInterval = () => 0
   w.setTimeout = () => 0
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n')
-  w.eval(inline + '\nwindow.__h={renderScene,renderedElements,applyChatFeed,getElementActiveState,resolveChatText,resolveElementText,setControl:(v)=>{controlState=v},setChatIcons:(v)=>{chatIcons=v},chatState:()=>({seq:chatFeedSeq,events:chatEvents.slice(),notif:chatNotif,effectiveNotif:getEffectiveNotifState()})}')
+  w.eval(inline + '\nwindow.__h={renderScene,renderedElements,applyChatFeed,getElementActiveState,resolveChatText,resolveElementText,computeSceneNeeds,setControl:(v)=>{controlState=v},setChatIcons:(v)=>{chatIcons=v},chatState:()=>({seq:chatFeedSeq,events:chatEvents.slice(),notif:chatNotif,effectiveNotif:getEffectiveNotifState()})}')
   const h = w.__h
   const api = {
     w,
@@ -444,4 +444,149 @@ test('TEBAK PODIUM control text merender ikon platform dan warna akurasi hit/nea
     o.w.ChatFormat.stripIcons('\uE000tiktok\uE001 \uE002hit\uE003ANT\uE004', { tags: { tiktok: '[TT]' } }),
     '[TT] ANT',
   )
+})
+
+test('OBS lifecycle: outro one-shot enter timeline zero-flash, restart at t=0 on active, pause on inactive, stateBinding untouched', () => {
+  const o = bootOverlay()
+  const outroScene = () => ({
+    elements: [
+      {
+        id: 'a', x: 115, y: 360, width: 850, height: 1200, type: 'text', zIndex: 1, opacity: 1,
+        style: { text: 'Top Viewer', fontSize: 32, color: '#ff0000' },
+        stateBinding: { enabled: false, source: 'chatNotif', fallbackState: 'idle' },
+        animation: {
+          enter: {
+            loop: false,
+            sequence: [
+              { id: 'delay0', type: 'delay', duration: 6.33 },
+              { id: 'q1', type: 'from', properties: { opacity: 0, scale: 0 }, duration: 0.5, ease: 'power1.inOut' },
+              { id: 'delay2', type: 'delay', duration: 6.47 },
+              { id: 'q3', type: 'to', properties: { opacity: 0, scale: 0 }, duration: 0.5, ease: 'power1.inOut' },
+            ],
+          },
+          transition: { sequence: [] },
+        },
+      },
+      {
+        id: 'b', x: 10, y: 10, width: 100, height: 50, type: 'shape', zIndex: 2, opacity: 1,
+        stateBinding: { enabled: true, source: 'eventState', group: 'G', fallbackState: 'default' },
+        stateTargets: { default: { opacity: 1 } },
+        animation: {
+          enter: { loop: true, sequence: [{ type: 'to', properties: { scale: 1.2 }, duration: 1, ease: 'none' }] },
+          transition: { sequence: [] },
+        },
+      },
+    ],
+  })
+
+  o.setState('default')
+  o.render(outroScene())
+
+  const tlA = o.tl()
+  const tlB = o.w.AnimationEngine.getTimeline('b')
+  assert.ok(tlA && tlB)
+  // Zero 1-frame flash: immediately at opacity 0, scale 0 and actively running
+  assert.equal(o.w.gsap.getProperty(o.node(), 'opacity'), 0)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'scale'), 0)
+  assert.equal(tlA.paused(), false)
+
+  // Finish outro timeline -> permanently at opacity 0
+  tlA.progress(1)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'opacity'), 0)
+
+  // Switching to Outro in OBS fires obsSourceActiveChanged(true) -> restarts at t=0
+  o.w.dispatchEvent(new o.w.CustomEvent('obsSourceActiveChanged', { detail: { active: true } }))
+  assert.equal(tlA.paused(), false)
+  assert.equal(tlA.time(), 0)
+  tlA.time(6.83)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'opacity'), 1)
+  tlA.time(13.8)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'opacity'), 0)
+
+  // Switching away from Outro fires inactive/hidden -> pauses at t=0, stateBinding element untouched
+  tlB.time(0.5)
+  o.w.dispatchEvent(new o.w.CustomEvent('obsSourceActiveChanged', { detail: { active: false } }))
+  o.w.dispatchEvent(new o.w.CustomEvent('obsSourceVisibleChanged', { detail: { visible: false } }))
+  assert.equal(tlA.paused(), true)
+  assert.equal(tlA.time(), 0)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'opacity'), 0)
+  assert.equal(o.w.gsap.getProperty(o.node(), 'scale'), 0)
+  assert.equal(tlB.paused(), false)
+  assert.equal(tlB.time(), 0.5)
+
+  // Rapid visible(true) + active(true) restarts cleanly once without resetting mid-flight
+  o.w.dispatchEvent(new o.w.CustomEvent('obsSourceVisibleChanged', { detail: { visible: true } }))
+  assert.equal(tlA.paused(), false)
+  tlA.time(2)
+  o.w.dispatchEvent(new o.w.CustomEvent('obsSourceActiveChanged', { detail: { active: true } }))
+  assert.equal(tlA.time(), 2)
+
+  // Mounting a scene when OBS already reported inactive starts non-stateBinding timeline paused at t=0
+  const o2 = bootOverlay()
+  o2.w.dispatchEvent(new o2.w.CustomEvent('obsSourceActiveChanged', { detail: { active: false } }))
+  o2.render(outroScene())
+  assert.equal(o2.tl().paused(), true)
+  assert.equal(o2.tl().time(), 0)
+})
+
+test('computeSceneNeeds hanya mengaktifkan feed yang dipakai scene', () => {
+  const o = bootOverlay()
+  const needs = (scene) => ({ ...o.w.__h.computeSceneNeeds(scene) })
+
+  assert.deepEqual(
+    needs({
+      elements: [
+        { textBinding: { enabled: true, source: 'chat', field: 'topViewers' } },
+        { textBinding: { enabled: true, source: 'chat', field: 'followers' } },
+      ],
+    }),
+    { chat: true, f1Data: false, controlState: false, liveStats: false, platformConfig: true },
+  )
+
+  assert.deepEqual(
+    needs({
+      elements: [
+        { textBinding: { enabled: true, source: 'chat', field: 'notif', displayStyle: 'f1Radio' } },
+      ],
+    }),
+    { chat: true, f1Data: true, controlState: false, liveStats: false, platformConfig: true },
+  )
+
+  assert.deepEqual(
+    needs({
+      elements: [
+        { textBinding: { enabled: true, source: 'text', group: 'TEBAK PODIUM' } },
+        { stateBinding: { enabled: true, source: 'eventState', group: 'FLAG' } },
+      ],
+    }),
+    { chat: false, f1Data: false, controlState: true, liveStats: false, platformConfig: true },
+  )
+
+  assert.deepEqual(
+    needs({
+      elements: [
+        { textBinding: { enabled: true, source: 'platform', field: 'viewerCount' } },
+      ],
+    }),
+    { chat: false, f1Data: false, controlState: false, liveStats: true, platformConfig: false },
+  )
+})
+
+test('asset lokal: HTML bebas CDN eksternal dan seluruh file font lokal tersedia', () => {
+  for (const rel of ['public/overlay.html', 'public/index.html', 'public/control.html']) {
+    const content = fs.readFileSync(path.join(root, rel), 'utf8')
+    assert.equal(/cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com/.test(content), false, `${rel} masih mereferensikan CDN`)
+  }
+  const fontsCss = fs.readFileSync(path.join(root, 'public/fonts.css'), 'utf8')
+  assert.equal(/https?:\/\//.test(fontsCss), false, 'fonts.css tidak boleh memuat URL eksternal')
+  for (const family of ['Anton', 'Racing Sans One', 'Titillium Web', 'Manrope', 'JetBrains Mono']) {
+    assert.ok(fontsCss.includes(family), `fonts.css harus memuat ${family}`)
+  }
+  const refs = [...fontsCss.matchAll(/url\((\/fonts\/[^)]+\.woff2)\)/g)].map(m => m[1])
+  assert.ok(refs.length >= 5)
+  for (const ref of refs) {
+    const full = path.join(root, 'public', ref.slice(1))
+    assert.ok(fs.existsSync(full), `File font hilang: ${full}`)
+    assert.ok(fs.statSync(full).size > 0, `File font kosong: ${full}`)
+  }
 })

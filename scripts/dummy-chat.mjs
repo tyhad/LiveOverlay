@@ -137,11 +137,54 @@ const DUMMY_CHATS = [
   },
 ]
 
+const DUMMY_GAMING_CHATS = [
+  {
+    label: 'YouTube Gaming — Viewer (1 baris)',
+    platform: 'youtube',
+    author: '@paddock_fan',
+    message: 'Hadir bang, suara mic udah jernih parah!',
+  },
+  {
+    label: 'YouTube Gaming — Viewer (2 baris)',
+    platform: 'youtube',
+    author: '@paddock_fan',
+    message: 'Bang, abis ini lanjut RDR2 atau bahas regulasi F1 2026 dulu nih?',
+  },
+  {
+    label: 'YouTube Gaming — Member (VIP)',
+    platform: 'youtube',
+    author: '@pitpass_vip',
+    message: 'Gas terus bang! Semoga quest kali ini langsung tembus!',
+    badges: [{ type: 'sub', label: 'MEMBER' }],
+  },
+  {
+    label: 'YouTube Gaming — Moderator (MOD)',
+    platform: 'youtube',
+    author: '@race_steward',
+    message: 'Jangan spam ya guys, santai aja nikmatin streamnya!',
+    badges: [{ type: 'mod', label: 'MOD' }],
+  },
+  {
+    label: 'YouTube Gaming — Host (HOST)',
+    platform: 'youtube',
+    author: '@tyhad',
+    message: 'Selamat datang di stream gaming malam ini bro!',
+    badges: [{ type: 'owner', label: 'HOST' }],
+  },
+  {
+    label: 'YouTube Gaming — Uji chat panjang (auto-clamp "...")',
+    platform: 'youtube',
+    author: '@paddock_fan',
+    message: 'Setuju banget bang, yang penting pitwall sidebar kirinya gak nutupin HUD game sama sekali dan masih lega buat pet companion nanti kalau sudah mulai masuk chapter baru yang lebih seru!',
+  },
+]
+
 function parseArgs(argv) {
-  const opts = { loop: false, intervalSec: 5, author: '', message: '', platform: 'tiktok', avatar: '', help: false }
+  const opts = { loop: false, gaming: false, intervalSec: 5, author: '', message: '', platform: 'tiktok', avatar: '', help: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--loop' || arg === '-l') opts.loop = true
+    else if (arg === '--gaming' || arg === '-g') opts.gaming = true
     else if (arg === '--help' || arg === '-h') opts.help = true
     else if (arg === '--interval' || arg === '-i') opts.intervalSec = Math.max(0.5, Number(argv[++i]) || 5)
     else if (arg === '--author' || arg === '-a') opts.author = String(argv[++i] || '')
@@ -184,6 +227,7 @@ Dummy Chat Sender untuk Preview OBS (LiveOverlay)
 
 Pemakaian:
   bun run dummy-chat                                 Kirim 15 dummy chat F1 bergantian (jeda 5 detik)
+  bun run dummy-chat -- --gaming                     Kirim dummy chat YouTube Gaming (Viewer/Member/Mod/Host)
   bun run dummy-chat -- --loop                       Ulang terus sampai Ctrl+C
   bun run dummy-chat -- --interval 3                 Ubah jeda antar chat (detik)
   bun run dummy-chat -- -a "Nama" -m "Isi chat"      Kirim 1 chat custom instan
@@ -205,23 +249,25 @@ Pemakaian:
     return
   }
 
-  console.log(`🏎️  Mengirim dummy chat ke ${BASE_URL}/api/chat/dev-inject (jeda ${opts.intervalSec}s${opts.loop ? ', mode LOOP — Ctrl+C untuk berhenti' : ''})`)
+  const list = opts.gaming ? DUMMY_GAMING_CHATS : DUMMY_CHATS
+  const modeEmoji = opts.gaming ? '🎮' : '🏎️'
+  console.log(`${modeEmoji}  Mengirim dummy chat ke ${BASE_URL}/api/chat/dev-inject (jeda ${opts.intervalSec}s${opts.loop ? ', mode LOOP — Ctrl+C untuk berhenti' : ''})`)
   console.log('')
 
   let round = 1
   do {
     if (opts.loop) console.log(`--- Putaran #${round} ---`)
-    for (let i = 0; i < DUMMY_CHATS.length; i++) {
-      const chat = DUMMY_CHATS[i]
+    for (let i = 0; i < list.length; i++) {
+      const chat = list[i]
       try {
         await sendChat(chat)
-        console.log(`[${i + 1}/${DUMMY_CHATS.length}] ✅ ${chat.label}`)
+        console.log(`[${i + 1}/${list.length}] ✅ ${chat.label}`)
         console.log(`    ${chat.platform.toUpperCase()} | ${chat.author}: "${chat.message}"`)
       } catch (err) {
         console.error(`❌ Gagal kirim chat (${err.message}). Pastikan server LiveOverlay sedang berjalan di ${BASE_URL}!`)
         process.exit(1)
       }
-      if (i < DUMMY_CHATS.length - 1 || opts.loop) {
+      if (i < list.length - 1 || opts.loop) {
         await sleep(opts.intervalSec * 1000)
       }
     }

@@ -222,6 +222,7 @@ const LEGACY_NOTIF_TEMPLATES: Record<string, string> = {
   '{author}: {message}': '{author}\\n{message}',
   '{platformTag} {author}: {message}': '{platformTag} {author}\\n{message}',
 }
+const VALID_NOTIF_DISPLAY_STYLES = new Set(['tiktok', 'f1Radio', 'ytGaming'])
 
 /**
  * Fase C5 — normalisasi binding chat TANPA membuang data scene lama/baru.
@@ -253,7 +254,7 @@ export function normalizeChatBindings<T>(element: T): T {
         const legacy = LEGACY_NOTIF_TEMPLATES[String(text.template || '')]
         if (legacy) normalized.template = legacy
         if (text.displayStyle !== undefined) {
-          normalized.displayStyle = text.displayStyle === 'f1Radio' ? 'f1Radio' : 'tiktok'
+          normalized.displayStyle = VALID_NOTIF_DISPLAY_STYLES.has(text.displayStyle) ? text.displayStyle : 'tiktok'
         }
       }
       next = { ...next, textBinding: normalized }

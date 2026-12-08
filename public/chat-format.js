@@ -572,6 +572,378 @@
     return theme
   }
 
+  const YT_GAMING_STYLE_ID = 'yt-gaming-styles'
+  const SVG_NS = 'http://www.w3.org/2000/svg'
+
+  function ensureYtGamingStyles(doc) {
+    if (!doc || doc.getElementById(YT_GAMING_STYLE_ID)) return
+    const style = doc.createElement('style')
+    style.id = YT_GAMING_STYLE_ID
+    style.textContent = `
+      @keyframes tyPitwallPop {
+        0% {
+          opacity: 0;
+          transform: translateY(0.7em) scale(0.94) rotate(-2.5deg);
+        }
+        100% {
+          opacity: 1;
+          transform: translateY(0) scale(1) rotate(-1.2deg);
+        }
+      }
+      .ty-chat-slot {
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 1.2em 0.9em 1.65em;
+        font-family: 'Manrope', system-ui, -apple-system, sans-serif;
+        text-shadow: none;
+      }
+      .ty-chat-bubble-wrap {
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-height: 100%;
+        transform: rotate(-1.2deg);
+        transform-origin: 20% 80%;
+        filter: drop-shadow(0 0.5em 1em rgba(0, 0, 0, 0.48));
+        animation: tyPitwallPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      .ty-chat-bubble-wrap--static {
+        animation: none;
+      }
+      .ty-chat-header {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.4em;
+        margin: 0 0 -0.7em 1em;
+        max-width: calc(100% - 2em);
+        flex-shrink: 0;
+      }
+      .ty-chat-pill-slot {
+        position: relative;
+        display: inline-flex;
+        min-width: 0;
+      }
+      .ty-chat-pill-slot--author {
+        max-width: calc(100% - 4.8em);
+      }
+      .ty-chat-pill-halo {
+        position: absolute;
+        inset: -0.3em;
+        background: #FFFFFF;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .ty-chat-pill-halo--author {
+        border-radius: 0.78em;
+      }
+      .ty-chat-pill-halo--platform {
+        border-radius: 0.62em;
+      }
+      .ty-chat-author {
+        position: relative;
+        z-index: 3;
+        display: inline-flex;
+        align-items: center;
+        padding: 0.3em 0.7em;
+        border-radius: 0.5em;
+        background: #B83B1D;
+        color: #FFFFFF;
+        border: 0.2em solid #16222C;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.75em;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .ty-chat-bubble-wrap[data-role="member"] .ty-chat-author {
+        background: #F2C230;
+        color: #16222C;
+      }
+      .ty-chat-bubble-wrap[data-role="mod"] .ty-chat-author,
+      .ty-chat-bubble-wrap[data-role="host"] .ty-chat-author {
+        background: #16222C;
+        color: #F2C230;
+      }
+      .ty-chat-platform {
+        position: relative;
+        z-index: 3;
+        display: inline-flex;
+        align-items: center;
+        padding: 0.2em 0.5em;
+        border-radius: 0.35em;
+        background: #16222C;
+        color: #F2C230;
+        border: 0.15em solid #16222C;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.55em;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        line-height: 1.2;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .ty-chat-body {
+        position: relative;
+        z-index: 2;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background-color: #ECE7DD;
+        color: #16222C;
+        border: 0.225em solid #16222C;
+        border-radius: 1.1em;
+        box-shadow: 0 0 0 0.4em #FFFFFF;
+        padding: 1.3em 1.2em 0.9em;
+      }
+      .ty-chat-body::after {
+        content: '';
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 8em;
+        height: 4.4em;
+        pointer-events: none;
+        z-index: 0;
+        background-image: radial-gradient(rgba(226, 85, 50, 0.16) 1.5px, transparent 1.5px);
+        background-size: 0.5em 0.5em;
+        background-position: right bottom;
+      }
+      .ty-chat-message {
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        font-family: 'Manrope', system-ui, sans-serif;
+        font-size: 1em;
+        font-weight: 700;
+        line-height: 1.38;
+        color: #16222C;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: normal;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+      }
+      .ty-chat-meta {
+        position: relative;
+        z-index: 1;
+        margin-top: 0.5em;
+        flex-shrink: 0;
+        text-align: right;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.55em;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        color: #506372;
+        line-height: 1.2;
+      }
+      .ty-chat-tail-wrap {
+        position: relative;
+        flex-shrink: 0;
+        width: 3.6em;
+        height: 1.8em;
+        margin: -0.25em 0 0 2.2em;
+        pointer-events: none;
+      }
+      .ty-chat-tail-bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 1;
+        overflow: visible;
+      }
+      .ty-chat-tail-fg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 4;
+        overflow: visible;
+      }
+    `
+    ;(doc.head || doc.documentElement || doc.body).appendChild(style)
+  }
+
+  function resolveYtGamingRole(item) {
+    const badges = Array.isArray(item?.badges) ? item.badges : []
+    if (badges.some((b) => b?.type === 'owner')) return { role: 'host', badge: 'HOST' }
+    if (badges.some((b) => b?.type === 'mod')) return { role: 'mod', badge: 'MOD' }
+    if (badges.some((b) => b?.type === 'sub')) return { role: 'member', badge: 'MEMBER' }
+    return { role: 'viewer', badge: item?.platform === 'tiktok' ? 'TT' : 'YT' }
+  }
+
+  function createSvgPath(doc, attrs) {
+    const path = doc.createElementNS(SVG_NS, 'path')
+    for (const [k, v] of Object.entries(attrs)) {
+      path.setAttribute(k, String(v))
+    }
+    return path
+  }
+
+  function createTailSvg(doc, className, paths) {
+    const svg = doc.createElementNS(SVG_NS, 'svg')
+    svg.setAttribute('class', className)
+    svg.setAttribute('viewBox', '0 0 72 36')
+    svg.setAttribute('width', '72')
+    svg.setAttribute('height', '36')
+    svg.setAttribute('fill', 'none')
+    svg.setAttribute('aria-hidden', 'true')
+    for (const p of paths) svg.appendChild(createSvgPath(doc, p))
+    return svg
+  }
+
+  /**
+   * Render kartu Chat Notification bergaya Tyhad YouTube Gaming (comic sticker die-cut).
+   */
+  function renderYtGamingCard(target, item, options) {
+    const doc = target.ownerDocument || document
+    ensureYtGamingStyles(doc)
+
+    const { role, badge } = resolveYtGamingRole(item)
+    const platform = item?.platform || ''
+    const author = stripMarker(item?.author || 'viewer')
+    const message = stripMarker(item?.message || '').trim()
+    const animate = options?.animate !== false
+
+    const rawFontSize = Math.max(10, Number(options?.fontSize) || 20)
+    const boxWidth = Number(options?.boxWidth) || 0
+    const boxHeight = Number(options?.boxHeight) || 0
+    const padding = Math.max(0, Number(options?.padding) || 0)
+    const innerHeight = boxHeight > 0 ? Math.max(80, boxHeight - padding * 2) : 0
+    const innerWidth = boxWidth > 0 ? Math.max(160, boxWidth - padding * 2) : 0
+    const heightCap = innerHeight > 0 ? Math.max(10, innerHeight / 10.6) : rawFontSize
+    const widthCap = innerWidth > 0 ? Math.max(10, innerWidth / 19) : rawFontSize
+    const cardFontSize = Math.min(rawFontSize, heightCap, widthCap)
+    const msgAlign = options?.textAlign === 'center' ? 'center' : (options?.textAlign === 'right' ? 'right' : 'left')
+
+    const sig = [
+      author,
+      message,
+      platform,
+      role,
+      badge,
+      msgAlign,
+      Math.round(cardFontSize * 10),
+      Math.round(innerWidth),
+      Math.round(innerHeight),
+      animate ? 1 : 0,
+    ].join('|')
+
+    const existing = target.firstElementChild
+    if (existing && existing.classList?.contains('ty-chat-slot') && existing.dataset?.tyGamingSig === sig) {
+      return { role, badge }
+    }
+
+    const slot = doc.createElement('div')
+    slot.className = 'ty-chat-slot'
+    slot.dataset.tyGamingSig = sig
+    slot.style.fontSize = `${cardFontSize}px`
+
+    const wrap = doc.createElement('div')
+    wrap.className = animate ? 'ty-chat-bubble-wrap' : 'ty-chat-bubble-wrap ty-chat-bubble-wrap--static'
+    wrap.dataset.role = role
+
+    // 1. Header tabs (author + role/platform badge) with seamless #FFFFFF die-cut halo behind body
+    const header = doc.createElement('div')
+    header.className = 'ty-chat-header'
+
+    const authorSlot = doc.createElement('div')
+    authorSlot.className = 'ty-chat-pill-slot ty-chat-pill-slot--author'
+    const authorHalo = doc.createElement('span')
+    authorHalo.className = 'ty-chat-pill-halo ty-chat-pill-halo--author'
+    authorHalo.setAttribute('aria-hidden', 'true')
+    const authorEl = doc.createElement('span')
+    authorEl.className = 'ty-chat-author'
+    authorEl.textContent = author
+    authorSlot.appendChild(authorHalo)
+    authorSlot.appendChild(authorEl)
+    header.appendChild(authorSlot)
+
+    const badgeSlot = doc.createElement('div')
+    badgeSlot.className = 'ty-chat-pill-slot'
+    const badgeHalo = doc.createElement('span')
+    badgeHalo.className = 'ty-chat-pill-halo ty-chat-pill-halo--platform'
+    badgeHalo.setAttribute('aria-hidden', 'true')
+    const badgeEl = doc.createElement('span')
+    badgeEl.className = 'ty-chat-platform'
+    badgeEl.textContent = badge
+    badgeSlot.appendChild(badgeHalo)
+    badgeSlot.appendChild(badgeEl)
+    header.appendChild(badgeSlot)
+
+    wrap.appendChild(header)
+
+    // 2. Bubble body + message + meta
+    const body = doc.createElement('div')
+    body.className = 'ty-chat-body'
+
+    const msgEl = doc.createElement('p')
+    msgEl.className = 'ty-chat-message'
+    msgEl.style.textAlign = msgAlign
+    msgEl.textContent = message
+
+    const chromeHeightPx = cardFontSize * 8.95 + 4
+    const lineHeightPx = cardFontSize * 1.38
+    const estimatedLines = innerHeight > 0
+      ? Math.max(1, Math.floor((innerHeight - chromeHeightPx) / lineHeightPx))
+      : 3
+    msgEl.style.webkitLineClamp = String(estimatedLines)
+    msgEl.style.lineClamp = String(estimatedLines)
+
+    const metaEl = doc.createElement('div')
+    metaEl.className = 'ty-chat-meta'
+    metaEl.textContent = 'LIVE CHAT · JUST NOW'
+
+    body.appendChild(msgEl)
+    body.appendChild(metaEl)
+    wrap.appendChild(body)
+
+    // 3. Comic speech tail (white backing at z-1, cream fill + ink stroke at z-4)
+    const tailWrap = doc.createElement('div')
+    tailWrap.className = 'ty-chat-tail-wrap'
+    tailWrap.appendChild(createTailSvg(doc, 'ty-chat-tail-bg', [
+      { d: 'M 18 0 L 4 32 L 58 0 Z', fill: '#FFFFFF', stroke: '#FFFFFF', 'stroke-width': '16', 'stroke-linejoin': 'round' },
+    ]))
+    tailWrap.appendChild(createTailSvg(doc, 'ty-chat-tail-fg', [
+      { d: 'M 22 -1 L 8 28 L 54 -1 Z', fill: '#ECE7DD' },
+      { d: 'M 22 0 L 8 28 L 54 0', stroke: '#16222C', 'stroke-width': '4.5', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' },
+    ]))
+    wrap.appendChild(tailWrap)
+
+    slot.appendChild(wrap)
+    target.replaceChildren(slot)
+
+    // Refine line-clamp once after layout if the bubble overflows the slot height.
+    if (innerHeight > 0 && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const overflow = wrap.scrollHeight - slot.clientHeight
+        if (overflow > 2) {
+          const computedLh = parseFloat(global.getComputedStyle?.(msgEl)?.lineHeight || '') || lineHeightPx
+          const curLines = Number(msgEl.style.webkitLineClamp) || estimatedLines
+          const reduced = Math.max(1, curLines - Math.ceil(overflow / computedLh))
+          msgEl.style.webkitLineClamp = String(reduced)
+          msgEl.style.lineClamp = String(reduced)
+        }
+      })
+    }
+
+    return { role, badge }
+  }
+
   /** Render daftar pesan/viewer/follower bergaya TikTok Live (avatar bulat kiri, nama+ikon/badge atas, pesan/subtext bawah),
    *  atau F1 Team Radio khusus untuk mode `notif` dengan `displayStyle: 'f1Radio'`. */
   function renderChatList(target, items, options) {
@@ -582,6 +954,16 @@
       const first = Array.isArray(items) && items.length > 0 ? items[0] : null
       if (first) {
         renderF1RadioCard(target, first, options)
+        return
+      }
+      target.replaceChildren()
+      return
+    }
+
+    if (mode === 'single' && options?.displayStyle === 'ytGaming') {
+      const first = Array.isArray(items) && items.length > 0 ? items[0] : null
+      if (first) {
+        renderYtGamingCard(target, first, options)
         return
       }
       target.replaceChildren()
@@ -765,5 +1147,5 @@
     target.replaceChildren(list)
   }
 
-  global.ChatFormat = { formatChat, tags, stripIcons, renderText, renderChatList, renderF1RadioCard }
+  global.ChatFormat = { formatChat, tags, stripIcons, renderText, renderChatList, renderF1RadioCard, renderYtGamingCard }
 })(window)

@@ -267,3 +267,89 @@ test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan me
   assert.equal(target.querySelector('.f1-radio-number')?.textContent, '12')
   assert.equal(target.querySelector('.f1-radio-msg')?.textContent, '"keren anto"')
 })
+
+test('ChatFormat.renderChatList merender kartu YouTube Gaming saat displayStyle=ytGaming dengan role, badge, clamp & signature guard', () => {
+  const { window, target } = loadBrowserChatFormat()
+  const viewerItem = {
+    platform: 'youtube',
+    author: 'Budi Gaming',
+    message: 'Bang, abis ini lanjut RDR2 atau bahas regulasi F1 2026 dulu nih?',
+  }
+
+  window.ChatFormat.renderChatList(target, [viewerItem], {
+    mode: 'notif',
+    displayStyle: 'ytGaming',
+    boxWidth: 600,
+    boxHeight: 260,
+    fontSize: 20,
+  })
+  const slot = target.querySelector('.ty-chat-slot')
+  const wrap = target.querySelector('.ty-chat-bubble-wrap')
+  assert.ok(slot)
+  assert.ok(wrap)
+  assert.equal(wrap.dataset.role, 'viewer')
+  assert.equal(wrap.querySelector('.ty-chat-author')?.textContent, 'Budi Gaming')
+  assert.equal(wrap.querySelector('.ty-chat-platform')?.textContent, 'YT')
+  assert.equal(wrap.querySelector('.ty-chat-message')?.textContent, viewerItem.message)
+  assert.equal(wrap.querySelector('.ty-chat-meta')?.textContent, 'LIVE CHAT · JUST NOW')
+  assert.ok(Number(wrap.querySelector('.ty-chat-message')?.style.webkitLineClamp) >= 1)
+  assert.equal(window.document.querySelectorAll('#yt-gaming-styles').length, 1)
+
+  // Signature guard: panggilan kedua dengan data sama tidak me-replace node DOM
+  window.ChatFormat.renderChatList(target, [viewerItem], {
+    mode: 'notif',
+    displayStyle: 'ytGaming',
+    boxWidth: 600,
+    boxHeight: 260,
+    fontSize: 20,
+  })
+  assert.equal(target.querySelector('.ty-chat-slot'), slot)
+
+  // TikTok viewer fallback badge TT + static mode (Editor)
+  window.ChatFormat.renderChatList(target, [{
+    platform: 'tiktok',
+    author: '@tt_user',
+    message: 'Halo!',
+  }], {
+    mode: 'notif',
+    displayStyle: 'ytGaming',
+    boxWidth: 600,
+    boxHeight: 260,
+    fontSize: 20,
+    animate: false,
+  })
+  assert.equal(target.querySelector('.ty-chat-bubble-wrap')?.dataset.role, 'viewer')
+  assert.equal(target.querySelector('.ty-chat-platform')?.textContent, 'TT')
+  assert.ok(target.querySelector('.ty-chat-bubble-wrap')?.classList.contains('ty-chat-bubble-wrap--static'))
+
+  // Member (sub)
+  window.ChatFormat.renderChatList(target, [{
+    platform: 'youtube',
+    author: '@pitpass_vip',
+    message: 'Hadir!',
+    badges: [{ type: 'sub', label: 'MEMBER' }],
+  }], { mode: 'notif', displayStyle: 'ytGaming', boxWidth: 600, boxHeight: 260, fontSize: 20 })
+  assert.equal(target.querySelector('.ty-chat-bubble-wrap')?.dataset.role, 'member')
+  assert.equal(target.querySelector('.ty-chat-platform')?.textContent, 'MEMBER')
+
+  // Mod
+  window.ChatFormat.renderChatList(target, [{
+    platform: 'youtube',
+    author: '@race_steward',
+    message: 'No spam!',
+    badges: [{ type: 'mod', label: 'MOD' }],
+  }], { mode: 'notif', displayStyle: 'ytGaming', boxWidth: 600, boxHeight: 260, fontSize: 20 })
+  assert.equal(target.querySelector('.ty-chat-bubble-wrap')?.dataset.role, 'mod')
+  assert.equal(target.querySelector('.ty-chat-platform')?.textContent, 'MOD')
+
+  // Host (owner beats mod/sub)
+  window.ChatFormat.renderChatList(target, [{
+    platform: 'youtube',
+    author: '@tyhad',
+    message: 'Gas!',
+    badges: [{ type: 'mod', label: 'MOD' }, { type: 'owner', label: 'HOST' }],
+  }], { mode: 'notif', displayStyle: 'ytGaming', boxWidth: 600, boxHeight: 260, fontSize: 20 })
+  assert.equal(target.querySelector('.ty-chat-bubble-wrap')?.dataset.role, 'host')
+  assert.equal(target.querySelector('.ty-chat-platform')?.textContent, 'HOST')
+  assert.equal(window.document.querySelectorAll('#yt-gaming-styles').length, 1)
+})

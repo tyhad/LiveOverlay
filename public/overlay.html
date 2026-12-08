@@ -230,6 +230,7 @@
             f1Logos,
             f1Drivers: f1Data?.driverStandings || [],
             f1RadioKeywords,
+            boxWidth: el.width,
             boxHeight: el.height,
             fontSize: el.style?.fontSize || 18,
             padding: el.style?.padding || 0,
@@ -980,6 +981,7 @@
             chatIcons.youtube,
             isRichChatList ? JSON.stringify(resolveChatItems(el.textBinding)) : '',
             isRichChatList ? lastF1RadioConfigHash : '',
+            isRichChatList ? el.width : '',
             isRichChatList ? el.height : '',
             isRichChatList ? (el.textBinding?.displayStyle || 'tiktok') : '',
           ].join('|')

@@ -555,6 +555,15 @@ test('computeSceneNeeds hanya mengaktifkan feed yang dipakai scene', () => {
   assert.deepEqual(
     needs({
       elements: [
+        { textBinding: { enabled: true, source: 'chat', field: 'notif', displayStyle: 'ytGaming' } },
+      ],
+    }),
+    { chat: true, f1Data: false, controlState: false, liveStats: false, platformConfig: true },
+  )
+
+  assert.deepEqual(
+    needs({
+      elements: [
         { textBinding: { enabled: true, source: 'text', group: 'TEBAK PODIUM' } },
         { stateBinding: { enabled: true, source: 'eventState', group: 'FLAG' } },
       ],
@@ -589,4 +598,40 @@ test('asset lokal: HTML bebas CDN eksternal dan seluruh file font lokal tersedia
     assert.ok(fs.existsSync(full), `File font hilang: ${full}`)
     assert.ok(fs.statSync(full).size > 0, `File font kosong: ${full}`)
   }
+})
+
+test('chat notification ytGaming merender kartu gaming di overlay.html untuk member & mod YouTube', () => {
+  const o = bootOverlay()
+  const scene = () => chatScene({
+    width: 600,
+    height: 260,
+    style: { text: '', fontSize: 20, color: '#ffffff' },
+    textBinding: { enabled: true, source: 'chat', field: 'notif', displayStyle: 'ytGaming' },
+    stateBinding: { enabled: true, source: 'chatNotif', fallbackState: 'idle' },
+    stateTargets: { showing: { x: 100 }, idle: { x: 300, _visible: false } },
+  })
+
+  o.feed({
+    seq: 1,
+    items: [chatEvent(1, 'youtube', '@pitpass_vip', 'Gas terus bang!', { badges: [{ type: 'sub', label: 'MEMBER' }] })],
+    notif: {
+      state: 'showing',
+      seq: 1,
+      author: '@pitpass_vip',
+      message: 'Gas terus bang!',
+      platform: 'youtube',
+      badges: [{ type: 'sub', label: 'MEMBER' }],
+      showUntil: 1,
+      queueLength: 0,
+    },
+  })
+  o.render(scene())
+  assert.equal(o.rec().currentState, 'showing')
+  assert.ok(o.node().querySelector('.ty-chat-slot'))
+  const wrap = o.node().querySelector('.ty-chat-bubble-wrap')
+  assert.ok(wrap)
+  assert.equal(wrap.dataset.role, 'member')
+  assert.equal(wrap.querySelector('.ty-chat-author')?.textContent, '@pitpass_vip')
+  assert.equal(wrap.querySelector('.ty-chat-platform')?.textContent, 'MEMBER')
+  assert.equal(wrap.querySelector('.ty-chat-message')?.textContent, 'Gas terus bang!')
 })

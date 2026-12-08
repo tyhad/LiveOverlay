@@ -923,6 +923,7 @@
                     class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none">
                     <option value="tiktok">TikTok Live (Default)</option>
                     <option value="f1Radio">F1 Team Radio</option>
+                    <option value="ytGaming">YouTube Gaming</option>
                   </select>
                 </div>
               </div>
@@ -946,6 +947,20 @@
                   <option value="neutral">Neutral F1 (No match)</option>
                 </select>
                 <p class="text-xs text-slate-500">Team color, logo, and driver number auto-match from username or message. Custom logos live in <code>public/f1-logos/</code>.</p>
+              </div>
+              <div id="chat-ytgaming-preview-group" class="hidden space-y-1">
+                <label for="prop-chat-ytgaming-preview" class="block text-[11px] text-slate-400">Gaming Preview (Editor)</label>
+                <select id="prop-chat-ytgaming-preview"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none">
+                  <option value="auto">Auto (Live Chat / Default)</option>
+                  <option value="viewer2">Viewer — 2 Baris</option>
+                  <option value="viewer1">Viewer — 1 Baris</option>
+                  <option value="viewer3">Viewer — 3 Baris</option>
+                  <option value="member">Member (VIP)</option>
+                  <option value="mod">Moderator (MOD)</option>
+                  <option value="host">Host (Owner)</option>
+                </select>
+                <p class="text-xs text-slate-500">Warna tab &amp; badge otomatis menyesuaikan role chat YouTube (Viewer / Member / Mod / Host).</p>
               </div>
               <div>
                 <label for="prop-chat-template" class="block text-[11px] text-slate-400 mb-1">Template</label>
@@ -2321,6 +2336,8 @@
     const EDITOR_CHAT_BUFFER_LIMIT = 50
     const DEFAULT_CHAT_TAGS = { tiktok: '[TT]', youtube: '[YT]' }
     const VALID_CHAT_FIELDS = ['stack', 'notif', 'topViewers', 'followers', 'join']
+    const VALID_CHAT_DISPLAY_STYLES = ['tiktok', 'f1Radio', 'ytGaming']
+    const normalizeChatDisplayStyle = (value) => (VALID_CHAT_DISPLAY_STYLES.includes(value) ? value : 'tiktok')
     const CHAT_FIELD_LABELS = { stack: 'Chat Stack', notif: 'Chat Notification', topViewers: 'Top Viewers', followers: 'New Followers', join: 'Join Live' }
     let editorChatEvents = []
     let editorChatSeq = 0
@@ -2334,6 +2351,15 @@
     let editorF1Logos = {}
     let editorF1RadioKeywords = { teams: {}, drivers: [] }
     let editorF1PreviewKey = 'auto'
+    let editorYtGamingPreviewKey = 'auto'
+    const YT_GAMING_PREVIEW_PRESETS = Object.freeze({
+      viewer1: { platform: 'youtube', author: '@paddock_fan', message: 'Hadir bang, suara mic udah jernih parah!' },
+      viewer2: { platform: 'youtube', author: '@paddock_fan', message: 'Bang, abis ini lanjut RDR2 atau bahas regulasi F1 2026 dulu nih?' },
+      viewer3: { platform: 'youtube', author: '@paddock_fan', message: 'Setuju banget bang, yang penting pitwall sidebar kirinya gak nutupin HUD game sama sekali dan masih lega buat pet companion nanti!' },
+      member: { platform: 'youtube', author: '@pitpass_vip', message: 'Bang, abis ini lanjut RDR2 atau bahas regulasi F1 2026 dulu nih?', badges: [{ type: 'sub', label: 'MEMBER' }] },
+      mod: { platform: 'youtube', author: '@race_steward', message: 'Jangan spam ya guys, santai aja nikmatin streamnya!', badges: [{ type: 'mod', label: 'MOD' }] },
+      host: { platform: 'youtube', author: '@tyhad', message: 'Selamat datang di stream gaming malam ini bro!', badges: [{ type: 'owner', label: 'HOST' }] },
+    })
     let lastEditorF1ConfigHash = ''
     let editorPlatformStatus = { tiktok: null, youtube: null }
 
@@ -2382,6 +2408,10 @@
         const preset = window.F1RadioTheme?.EDITOR_PREVIEW_PRESETS?.[editorF1PreviewKey]
         if (preset) return [{ ...preset }]
       }
+      if (field === 'notif' && binding?.displayStyle === 'ytGaming' && editorYtGamingPreviewKey !== 'auto') {
+        const preset = YT_GAMING_PREVIEW_PRESETS[editorYtGamingPreviewKey]
+        if (preset) return [{ ...preset }]
+      }
       if (editorChatNotif.author || editorChatNotif.message) {
         return [{
           platform: editorChatNotif.platform,
@@ -2394,6 +2424,9 @@
       if (field === 'notif' && binding?.displayStyle === 'f1Radio') {
         const sample = window.F1RadioTheme?.EDITOR_PREVIEW_PRESETS?.ferrari
         if (sample) return [{ ...sample }]
+      }
+      if (field === 'notif' && binding?.displayStyle === 'ytGaming') {
+        return [{ ...YT_GAMING_PREVIEW_PRESETS.viewer2 }]
       }
       return [{
         platform: 'tiktok',
@@ -2705,6 +2738,7 @@
       document.getElementById('chat-lines-group').classList.toggle('hidden', binding?.field === 'notif' || binding?.field === 'join')
       document.getElementById('chat-style-group')?.classList.toggle('hidden', !isChat || binding?.field !== 'notif')
       document.getElementById('chat-f1-preview-group')?.classList.toggle('hidden', !isChat || binding?.field !== 'notif' || binding?.displayStyle !== 'f1Radio')
+      document.getElementById('chat-ytgaming-preview-group')?.classList.toggle('hidden', !isChat || binding?.field !== 'notif' || binding?.displayStyle !== 'ytGaming')
       document.getElementById('f1data-binding-group').classList.toggle('hidden', !isF1Data)
       document.getElementById('clock-binding-group').classList.toggle('hidden', !isClock)
       document.getElementById('control-binding-group').classList.toggle('hidden', !isControl)
@@ -2738,6 +2772,7 @@
           'prop-chat-lines',
           'prop-chat-display-style',
           'prop-chat-f1-preview',
+          'prop-chat-ytgaming-preview',
           'prop-chat-template'
         ].forEach(id => {
           const input = document.getElementById(id)
@@ -3354,9 +3389,11 @@
               f1Logos: editorF1Logos,
               f1Drivers: f1Data?.driverStandings || [],
               f1RadioKeywords: editorF1RadioKeywords,
+              boxWidth: el.width,
               boxHeight: el.height,
               fontSize: el.style?.fontSize || 18,
               padding: el.style?.padding || 0,
+              animate: false,
             })
           } else if (window.ChatFormat?.renderText) {
             window.ChatFormat.renderText(textP, text, { tags: editorChatTags, icons: editorChatIcons })
@@ -3991,8 +4028,9 @@
         document.getElementById('prop-chat-field').value =
           binding.source === 'chat' && VALID_CHAT_FIELDS.includes(binding.field) ? binding.field : 'stack'
         document.getElementById('prop-chat-lines').value = Math.max(1, Math.min(30, Number(binding.lines) || 5))
-        document.getElementById('prop-chat-display-style').value = binding.displayStyle === 'f1Radio' ? 'f1Radio' : 'tiktok'
+        document.getElementById('prop-chat-display-style').value = normalizeChatDisplayStyle(binding.displayStyle)
         document.getElementById('prop-chat-f1-preview').value = editorF1PreviewKey || 'auto'
+        document.getElementById('prop-chat-ytgaming-preview').value = editorYtGamingPreviewKey || 'auto'
         document.getElementById('prop-chat-template').value = binding.template || ''
         document.getElementById('prop-text-binding-format').value = binding.format || 'raw'
         document.getElementById('prop-text-binding-timezone').value = binding.timezone || 'Asia/Jakarta'
@@ -4984,7 +5022,7 @@
         if (newSource === 'chat') {
           document.getElementById('prop-chat-field').value = binding.field
           document.getElementById('prop-chat-lines').value = binding.lines ?? 5
-          document.getElementById('prop-chat-display-style').value = binding.displayStyle === 'f1Radio' ? 'f1Radio' : 'tiktok'
+          document.getElementById('prop-chat-display-style').value = normalizeChatDisplayStyle(binding.displayStyle)
           document.getElementById('prop-chat-template').value = binding.template || ''
         } else if (newSource === 'platform') {
           syncDeprecatedPlatformFieldOption(binding.field)
@@ -5236,19 +5274,23 @@
         if (!Number.isFinite(Number(binding.lines))) binding.lines = 5
         document.getElementById('prop-chat-template').value = binding.template
         document.getElementById('prop-chat-lines').value = binding.lines
-        document.getElementById('prop-chat-display-style').value = binding.displayStyle === 'f1Radio' ? 'f1Radio' : 'tiktok'
+        document.getElementById('prop-chat-display-style').value = normalizeChatDisplayStyle(binding.displayStyle)
         renderCanvas()
         updateBindingPreview()
       })
       document.getElementById('prop-chat-display-style').addEventListener('change', (e) => {
         const el = getSelected()
         if (!el) return
-        ensureTextBinding(el).displayStyle = e.target.value === 'f1Radio' ? 'f1Radio' : 'tiktok'
+        ensureTextBinding(el).displayStyle = normalizeChatDisplayStyle(e.target.value)
         renderCanvas()
         updateBindingPreview()
       })
       document.getElementById('prop-chat-f1-preview').addEventListener('change', (e) => {
         editorF1PreviewKey = e.target.value || 'auto'
+        renderCanvas()
+      })
+      document.getElementById('prop-chat-ytgaming-preview').addEventListener('change', (e) => {
+        editorYtGamingPreviewKey = e.target.value || 'auto'
         renderCanvas()
       })
       document.getElementById('prop-chat-lines').addEventListener('input', (e) => {

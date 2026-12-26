@@ -179,6 +179,97 @@ export function normalizeControlState(data: Partial<ControlStateData> | null | u
   return state
 }
 
+export function collectSceneControlGroups(
+  scenes: Array<{ elements?: Array<{ textBinding?: any; stateBinding?: any }> }>
+): { counters: Set<string>; eventStates: Set<string>; timers: Set<string>; texts: Set<string> } {
+  const counters = new Set<string>()
+  const eventStates = new Set<string>()
+  const timers = new Set<string>()
+  const texts = new Set<string>()
+  for (const scene of scenes) {
+    for (const el of scene?.elements || []) {
+      const tb = el?.textBinding
+      if (tb?.source === 'counter' && (tb.group || tb.name)) counters.add(String(tb.group || tb.name))
+      if (tb?.source === 'eventState' && tb.group) eventStates.add(String(tb.group))
+      if (tb?.source === 'timer' && tb.group) timers.add(String(tb.group))
+      if (tb?.source === 'text' && tb.group) texts.add(String(tb.group))
+      const sb = el?.stateBinding
+      if (sb?.source === 'counter' && sb.group) counters.add(String(sb.group))
+      if (sb?.source === 'eventState' && sb.group) eventStates.add(String(sb.group))
+    }
+  }
+  return { counters, eventStates, timers, texts }
+}
+
+export function extractControlStateSlice(
+  state: ControlStateData,
+  scenes: Array<{ elements?: Array<{ textBinding?: any; stateBinding?: any }> }>,
+  now = Date.now()
+): Partial<ControlStateData> {
+  const groups = collectSceneControlGroups(scenes)
+  const sliceKeys = new Set<string>()
+  const counters: Record<string, CounterState> = {}
+  const eventStates: Record<string, EventStateState> = {}
+  const timers: Record<string, TimerState> = {}
+  const texts: Record<string, TextState> = {}
+
+  for (const name of groups.counters) {
+    sliceKeys.add(`counter:${name}`)
+    if (state.counters[name]) counters[name] = { ...state.counters[name] }
+  }
+  for (const name of groups.eventStates) {
+    sliceKeys.add(`eventState:${name}`)
+    const ev = state.eventStates[name]
+    if (ev) {
+      eventStates[name] = {
+        value: ev.value,
+        options: [...ev.options],
+        colors: ev.colors ? { ...ev.colors } : {},
+      }
+    }
+  }
+  for (const name of groups.timers) {
+    sliceKeys.add(`timer:${name}`)
+    const t = state.timers[name]
+    if (t) {
+      const pausedAccumMs = t.isRunning && typeof t.startedAtMs === 'number'
+        ? t.pausedAccumMs + Math.max(0, now - t.startedAtMs)
+        : t.pausedAccumMs
+      timers[name] = {
+        ...t,
+        isRunning: false,
+        startedAtMs: null,
+        pausedAccumMs,
+      }
+    }
+  }
+  for (const name of groups.texts) {
+    sliceKeys.add(`text:${name}`)
+    if (state.texts[name]) texts[name] = { ...state.texts[name] }
+  }
+
+  const hiddenControls: Record<string, true> = {}
+  const textOverrides: Record<string, TextOverride> = {}
+  const collapsedPanels: Record<string, true> = {}
+  for (const key of sliceKeys) {
+    if (state.hiddenControls[key]) hiddenControls[key] = true
+    if (state.textOverrides[key]) textOverrides[key] = { ...state.textOverrides[key] }
+    if (state.collapsedPanels[key]) collapsedPanels[key] = true
+  }
+  const panelOrder = state.panelOrder.filter((key) => sliceKeys.has(key))
+
+  return {
+    counters,
+    eventStates,
+    timers,
+    texts,
+    hiddenControls,
+    textOverrides,
+    collapsedPanels,
+    panelOrder,
+  }
+}
+
 export class ControlStateStore {
   private state: ControlStateData | null = null
   private queue: Promise<void> = Promise.resolve()
@@ -298,4 +389,95 @@ export class ControlStateStore {
   async pauseTimer(name: string) { return this.mutate((state) => { const timer = this.timer(state, name); if (timer.isRunning && typeof timer.startedAtMs === 'number') timer.pausedAccumMs += this.now() - timer.startedAtMs; timer.startedAtMs = null; timer.isRunning = false }) }
   async resetTimer(name: string) { return this.mutate((state) => { const timer = this.timer(state, name); timer.startedAtMs = null; timer.pausedAccumMs = 0; timer.isRunning = false }) }
   async configureTimer(name: string, patch: { mode?: 'countdown' | 'countup'; durationMs?: number; continueBelowZero?: boolean }) { return this.mutate((state) => { const timer = this.timer(state, name); if (patch.mode === 'countdown' || patch.mode === 'countup') timer.mode = patch.mode; if (Number.isFinite(patch.durationMs)) timer.durationMs = Number(patch.durationMs); if (typeof patch.continueBelowZero === 'boolean') timer.continueBelowZero = patch.continueBelowZero }) }
+
+  async mergeSlice(
+    rawSlice: Partial<ControlStateData> | null | undefined,
+    options: { overwrite?: boolean } = {}
+  ): Promise<{ state: ControlStateData; restoredCount: number }> {
+    const overwrite = Boolean(options.overwrite)
+    const slice = normalizeControlState(rawSlice)
+    let restoredCount = 0
+
+    const state = await this.mutate((target) => {
+      for (const [name, counter] of Object.entries(slice.counters)) {
+        if (validateControlName(name)) continue
+        if (!target.counters[name] || overwrite) {
+          target.counters[name] = { ...counter }
+          restoredCount++
+        }
+      }
+      for (const [name, timer] of Object.entries(slice.timers)) {
+        if (validateControlName(name)) continue
+        if (!target.timers[name] || overwrite) {
+          target.timers[name] = { ...timer }
+          restoredCount++
+        }
+      }
+      for (const [name, text] of Object.entries(slice.texts)) {
+        if (validateControlName(name)) continue
+        if (!target.texts[name] || overwrite) {
+          target.texts[name] = { ...text }
+          restoredCount++
+        }
+      }
+      for (const [group, incoming] of Object.entries(slice.eventStates)) {
+        if (validateControlName(group)) continue
+        const existing = target.eventStates[group]
+        if (!existing || overwrite) {
+          target.eventStates[group] = {
+            value: incoming.value,
+            options: [...incoming.options],
+            colors: incoming.colors ? { ...incoming.colors } : Object.create(null),
+          }
+          restoredCount++
+        } else {
+          let changed = false
+          for (const opt of incoming.options) {
+            if (!existing.options.includes(opt)) {
+              existing.options.push(opt)
+              changed = true
+            }
+          }
+          if (incoming.colors) {
+            const colors = existing.colors ??= Object.create(null)
+            for (const [opt, color] of Object.entries(incoming.colors)) {
+              if (!colors[opt]) {
+                colors[opt] = color
+                changed = true
+              }
+            }
+          }
+          if (!existing.value && incoming.value) {
+            existing.value = incoming.value
+            changed = true
+          }
+          if (changed) restoredCount++
+        }
+      }
+      for (const [key, hidden] of Object.entries(slice.hiddenControls)) {
+        if (hidden && (!target.hiddenControls[key] || overwrite)) {
+          target.hiddenControls[key] = true
+          restoredCount++
+        }
+      }
+      for (const [key, override] of Object.entries(slice.textOverrides)) {
+        if (!target.textOverrides[key] || overwrite) {
+          target.textOverrides[key] = { ...override }
+          restoredCount++
+        }
+      }
+      for (const [key, collapsed] of Object.entries(slice.collapsedPanels)) {
+        if (collapsed && !target.collapsedPanels[key]) {
+          target.collapsedPanels[key] = true
+        }
+      }
+      for (const key of slice.panelOrder) {
+        if (!target.panelOrder.includes(key)) {
+          target.panelOrder.push(key)
+        }
+      }
+    })
+
+    return { state, restoredCount }
+  }
 }

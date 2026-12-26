@@ -26,6 +26,8 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 settings.json
 scene.json
 scenes.json
+collections/
+archives/
 data-sources.json
 live-stats.json
 control-state.json

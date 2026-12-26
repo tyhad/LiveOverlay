@@ -13,7 +13,8 @@ import type { PlatformStatus, ChatEvent } from './chat-types'
 import { loadPlatformConfigFile, savePlatformConfigFile } from './platform-config-store'
 import type { PlatformConfigV2 } from './platform-config'
 import { ChatArchiveManager } from './chat-archive'
-import { SceneStore, createDefaultScene, writeFileAtomic, type SceneData } from './scene-store'
+import { createDefaultScene, writeFileAtomic, type SceneData } from './scene-store'
+import { CollectionStore } from './collection-store'
 import type { PodiumDriverInfo } from './podium-game'
 import { PodiumStore } from './podium-store'
 import { PodiumService, createPodiumPlugin } from './podium-service'
@@ -33,9 +34,10 @@ const PORT = Number(process.env.PORT || 3000)
 const HOST = process.env.HOST || '127.0.0.1'
 const MAX_ASSET_SIZE = 10 * 1024 * 1024
 const MAX_SCENE_BODY_BYTES = 5 * 1024 * 1024
-// Upper bound for any request (asset uploads allow 10 MB multipart). Scenes have
-// their own smaller check in the route.
-const MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024
+const MAX_COLLECTION_IMPORT_BYTES = 50 * 1024 * 1024
+// Upper bound for any request (collection archive imports allow 50 MB multipart).
+// Scenes and single assets have their own smaller checks in their routes.
+const MAX_REQUEST_BODY_BYTES = 50 * 1024 * 1024
 const DEFAULT_PLATFORM_POLL_INTERVAL_MS = 30_000
 const ASSET_MIME_TYPES = new Map([
   ['image/svg+xml', 'svg'],
@@ -678,7 +680,21 @@ function getF1DataSnapshot(): F1DataSnapshot {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-const sceneStore = new SceneStore(SCENES_FILE)
+const controlStateStore = new ControlStateStore({
+  load: async () => {
+    const file = Bun.file(CONTROL_STATE_FILE)
+    if (!(await file.exists())) return null
+    return JSON.parse(await file.text())
+  },
+  save: async (state) => { await writeFileAtomic(CONTROL_STATE_FILE, JSON.stringify(state, null, 2)) },
+})
+
+const collectionStore = new CollectionStore({
+  collectionsDir: 'collections',
+  legacyScenesFile: SCENES_FILE,
+  assetDir: ASSET_DIRECTORY,
+  controlStateStore,
+})
 
 const DEFAULT_LIVE_STATS: LiveStatsData = {
   platform: 'TikTok Live',
@@ -810,14 +826,7 @@ async function saveLiveStats(data: LiveStatsUpdate): Promise<LiveStatsData> {
   return updated
 }
 
-const controlStateStore = new ControlStateStore({
-  load: async () => {
-    const file = Bun.file(CONTROL_STATE_FILE)
-    if (!(await file.exists())) return null
-    return JSON.parse(await file.text())
-  },
-  save: async (state) => { await writeFileAtomic(CONTROL_STATE_FILE, JSON.stringify(state, null, 2)) },
-})
+
 
 function splitDriverName(fullName: string): { firstName?: string; lastName?: string; fullName?: string } {
   const clean = String(fullName || '').trim()
@@ -1219,16 +1228,145 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
     }
   )
 
+  .get('/api/collections', async () => {
+    return await collectionStore.list()
+  })
+  .post(
+    '/api/collections',
+    async ({ body, set }) => {
+      try {
+        const payload = body as { name: string; duplicateFromId?: string; activate?: boolean }
+        const collection = await collectionStore.create(payload.name, {
+          duplicateFromId: payload.duplicateFromId,
+          activate: payload.activate === true,
+        })
+        const active = await collectionStore.getActiveMeta()
+        return { success: true, collection, activeId: active.id }
+      } catch (error: any) {
+        set.status = error?.status || 500
+        return { success: false, message: error?.message || 'Failed to create collection' }
+      }
+    },
+    {
+      body: t.Object({
+        name: t.String(),
+        duplicateFromId: t.Optional(t.String()),
+        activate: t.Optional(t.Boolean()),
+      }),
+    }
+  )
+  .post('/api/collections/:id/activate', async ({ params, set }) => {
+    try {
+      const collection = await collectionStore.activate(params.id)
+      return { success: true, collection }
+    } catch (error: any) {
+      set.status = error?.status || 500
+      return { success: false, message: error?.message || 'Failed to activate collection' }
+    }
+  })
+  .patch(
+    '/api/collections/:id',
+    async ({ params, body, set }) => {
+      try {
+        const collection = await collectionStore.rename(params.id, (body as { name: string }).name)
+        return { success: true, collection }
+      } catch (error: any) {
+        set.status = error?.status || 500
+        return { success: false, message: error?.message || 'Failed to rename collection' }
+      }
+    },
+    { body: t.Object({ name: t.String() }) }
+  )
+  .delete('/api/collections/:id', async ({ params, query, set }) => {
+    try {
+      const cleanUnusedAssets = query.cleanUnusedAssets === '1' || query.cleanUnusedAssets === 'true'
+      const result = await collectionStore.deleteCollection(params.id, { cleanUnusedAssets })
+      return { success: true, ...result }
+    } catch (error: any) {
+      set.status = error?.status || 500
+      return { success: false, message: error?.message || 'Failed to delete collection' }
+    }
+  })
+  .post(
+    '/api/collections/:id/move-scene',
+    async ({ params, body, set }) => {
+      try {
+        const payload = body as { sceneId: string; targetCollectionId: string }
+        const result = await collectionStore.moveScene(params.id, payload.sceneId, payload.targetCollectionId)
+        return { success: true, scene: result.scene }
+      } catch (error: any) {
+        set.status = error?.status || 500
+        return { success: false, message: error?.message || 'Failed to move scene' }
+      }
+    },
+    {
+      body: t.Object({
+        sceneId: t.String(),
+        targetCollectionId: t.String(),
+      }),
+    }
+  )
+  .get('/api/collections/:id/export', async ({ params, headers, set }) => {
+    if (SETTINGS_SECRET) {
+      const token = (headers['authorization'] || headers['x-secret-token'])?.replace(/^Bearer\s+/i, '')
+      if (token !== SETTINGS_SECRET) {
+        set.status = 401
+        return { success: false, message: 'Unauthorized: Invalid or missing secret token' }
+      }
+    }
+    try {
+      const { filename, bytes } = await collectionStore.exportArchive(params.id)
+      return new Response(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), {
+        headers: {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'no-store',
+        },
+      })
+    } catch (error: any) {
+      set.status = error?.status || 500
+      return { success: false, message: error?.message || 'Failed to export collection' }
+    }
+  })
+  .post('/api/collections/import', async ({ request, set }) => {
+    try {
+      const formData = await request.formData()
+      const file = formData.get('file')
+      if (!(file instanceof File)) {
+        set.status = 400
+        return { success: false, message: 'A multipart file field named "file" is required' }
+      }
+      if (file.size === 0 || file.size > MAX_COLLECTION_IMPORT_BYTES) {
+        set.status = 413
+        return { success: false, message: 'Archive must be between 1 byte and 50 MB' }
+      }
+      const overwriteControlState = formData.get('overwriteControlState') === 'true'
+      const result = await collectionStore.importArchive(new Uint8Array(await file.arrayBuffer()), {
+        originalFilename: file.name,
+        activate: true,
+        overwriteControlState,
+      })
+      return { success: true, ...result }
+    } catch (error: any) {
+      set.status = error?.status || 500
+      return { success: false, message: error?.message || 'Failed to import collection' }
+    }
+  })
+
   .get('/api/scenes', async () => {
-    const scenes = await sceneStore.getScenes()
+    const [scenes, activeCollection] = await Promise.all([
+      collectionStore.getScenes(),
+      collectionStore.getActiveMeta(),
+    ])
     return {
       scenes,
       activeSceneId: scenes[0]?.id || null,
       activeScene: scenes[0] || createDefaultScene(),
+      collection: { id: activeCollection.id, name: activeCollection.name },
     }
   })
   .get('/api/scenes/:id', async ({ params, set }) => {
-    const scene = await sceneStore.getById(params.id)
+    const scene = await collectionStore.getById(params.id)
     if (!scene) {
       set.status = 404
       return { success: false, message: 'Scene not found' }
@@ -1550,7 +1688,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
 
       try {
         const payload = body as { scene?: SceneData; originalId?: string | null }
-        const updated = await sceneStore.save((payload.scene || body) as SceneData, payload.originalId ?? undefined)
+        const updated = await collectionStore.save((payload.scene || body) as SceneData, payload.originalId ?? undefined)
         return {
           success: true,
           message: 'Scene saved successfully',
@@ -1572,7 +1710,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
     '/api/scenes/:id',
     async ({ params, set }) => {
       try {
-        const scenes = await sceneStore.delete(params.id)
+        const scenes = await collectionStore.delete(params.id)
         return {
           success: true,
           message: 'Scene deleted successfully',

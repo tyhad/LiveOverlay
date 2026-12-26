@@ -46,6 +46,26 @@
     color: #fff;
   }
   header h1 span { color: var(--indigo-2); }
+  .header-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .collection-pill {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--indigo-2);
+    background: var(--color-dark-trench, #16181a);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+  }
+  .collection-pill.hidden { display: none; }
   #status-dot {
     width: 9px; height: 9px; border-radius: 50%;
     background: var(--text-dim);
@@ -696,7 +716,10 @@
 </head>
 <body class="control-page">
   <header>
-    <h1>Control <span>Panel</span></h1>
+    <div class="header-title-wrap">
+      <h1>Control <span>Panel</span></h1>
+      <span id="active-collection-badge" class="collection-pill hidden" title="Active Scene Collection"></span>
+    </div>
     <div id="status-dot" title="Sinkronisasi control-state"></div>
   </header>
 
@@ -1023,6 +1046,12 @@
         const res = await fetch('/api/scenes')
         if (!res.ok) return { counters, eventStates, timers, texts, samples, chatNotif }
         const data = await res.json()
+        const badgeEl = document.getElementById('active-collection-badge')
+        if (badgeEl) {
+          const colName = data.collection?.name || ''
+          badgeEl.textContent = colName
+          badgeEl.classList.toggle('hidden', !colName)
+        }
         const scenes = Array.isArray(data.scenes) ? data.scenes : []
         scenes.forEach(scene => {
           (scene.elements || []).forEach(el => {

@@ -344,7 +344,7 @@ export function createDefaultScene(id = 'default', name = 'Live Streaming Scene'
   }
 }
 
-function normalizeSceneId(value: string, fallback: string): string {
+export function normalizeSceneId(value: string, fallback: string): string {
   return String(value || fallback)
     .trim()
     .toLowerCase()
@@ -352,7 +352,7 @@ function normalizeSceneId(value: string, fallback: string): string {
     .replace(/^-+|-+$/g, '') || fallback
 }
 
-function normalizeScene(scene: Partial<SceneData>, index = 0): SceneData {
+export function normalizeScene(scene: Partial<SceneData>, index = 0): SceneData {
   const safeIndex = index >= 0 ? index : 0
   const fallbackId = safeIndex === 0 ? 'default' : `scene-${safeIndex + 1}`
   const id = normalizeSceneId(scene.id || scene.name || fallbackId, fallbackId)

@@ -6,6 +6,12 @@ Arsip historis pengembangan **LiveOverlay Studio**. Untuk status implementasi te
 
 ## [Unreleased]
 
+### Scene Collections & Archive (`.zip`) ala OBS
+- Menambahkan fitur **Scene Collections** multi-workspace di backend (`src/collection-store.ts`, `src/zip.ts` zero-dep PKZIP): data disimpan di folder `collections/` (`index.json` + `<id>.json`) dengan auto-migrasi aman dari `scenes.json` lama. Endpoint `/api/scenes` dan URL OBS (`/overlay.html?scene=<id>`) tetap melayani collection yang sedang aktif.
+- Menambahkan export/import archive `.zip` self-contained (`GET /api/collections/:id/export`, `POST /api/collections/import` mendukung `.zip` maupun `.json`): membundel `manifest.json`, `scenes.json`, slice `control-state.json` khusus grup yang direferensikan (`extractControlStateSlice` + `ControlStateStore.mergeSlice` di `src/control-state.ts`), dan gambar `/uploads/*` yang direferensikan saja (aset orphan tidak ikut terbawa; timer di-pause saat export).
+- Menambahkan collection switcher & menu manajemen di header editor (`public/index.html`, `public/editor.css`: New / Rename / Duplicate / Export / Import / Delete dengan opsi cleanup aset yang tidak dipakai collection lain), aksi **Move Scene to…** di menu scene, dukungan field `select`/`checkbox` pada `openStudioDialog`, serta badge nama collection aktif di header `/control` (`public/control.html`).
+- Menambahkan dokumentasi lengkap di [`docs/scene-collections.md`](./docs/scene-collections.md), `collections/` & `archives/` di `.gitignore`, serta unit test `tests/zip.test.mjs` dan `tests/collection-store.test.mjs`.
+
 ### Tebak Podium F1 (Auto & Manual Lifecycle)
 - Menambahkan game **Tebak Podium F1** di backend (`src/podium-game.ts`, `src/podium-service.ts`, `src/podium-store.ts`): penonton menebak P1–P3 via chat (`!podium VER-LEC-NOR` / alias nama/nomor pembalap), otomatis `OPEN` → `LOCKED` → `RESOLVED` dari `theDirector` atau manual via panel **Tebak Podium F1** di `/control`.
 - Endpoint `/api/podium/*` (`state`, `history`, `open`, `lock`, `resolve`, `clear`, `reset`) yang memutakhirkan grup control `TEBAK PODIUM` & `PODIUM_STATE` dalam satu penulisan atomik, plus penyimpanan persisten `podium-state.json` dan `podium-history.json`.

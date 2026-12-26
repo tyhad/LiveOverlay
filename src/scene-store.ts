@@ -1,14 +1,14 @@
 import { rename, stat, unlink } from 'node:fs/promises'
 import { migrateLegacyElement, normalizeChatBindings } from './scene-migration'
 
-interface GradientStyle {
+export interface GradientStyle {
   enabled?: boolean
   from?: string
   to?: string
   angle?: number
 }
 
-interface ElementStyle {
+export interface ElementStyle {
   text?: string
   fontSize?: number
   fontFamily?: string
@@ -20,6 +20,10 @@ interface ElementStyle {
   letterSpacing?: number
   lineHeight?: number
   textShadow?: string
+  textShadowColor?: string
+  textShadowBlur?: number
+  textShadowOffsetX?: number
+  textShadowOffsetY?: number
   backgroundColor?: string
   gradient?: GradientStyle
   borderRadius?: number
@@ -37,7 +41,7 @@ interface ElementStyle {
  * Properti elemen yang bisa jadi target animasi. Sengaja dibatasi (bukan semua
  * CSS property) â€” lihat Vision.md Â§3.3.1 dan public/animation-engine.js.
  */
-interface AnimatableProperties {
+export interface AnimatableProperties {
   x?: number
   y?: number
   opacity?: number
@@ -56,7 +60,7 @@ interface AnimatableProperties {
  *     tanpa mengubah x/y/opacity tersimpan elemen, supaya WYSIWYG di editor tetap akurat).
  *   - 'fromTo': kedua state (`from` & `to`) dispesifikasikan eksplisit.
  */
-interface AnimationStep {
+export interface AnimationStep {
   id?: string
   /** 'delay' adalah step khusus: cuma menunggu, tanpa animasi properti apapun
    *  (lihat `duration`). Dibuat sebagai step tersendiri (bukan field nempel di
@@ -76,7 +80,7 @@ interface AnimationStep {
   yoyo?: boolean
 }
 
-interface AnimationConfig {
+export interface AnimationConfig {
   enter: {
     sequence: AnimationStep[]
     loop?: boolean
@@ -86,10 +90,13 @@ interface AnimationConfig {
   }
 }
 
-type StateTarget = Partial<AnimatableProperties>
-type TransitionProperty = keyof AnimatableProperties
+export type StateTarget = Partial<AnimatableProperties> & {
+  _visible?: boolean
+  _direction?: 'forward' | 'reverse'
+}
+export type TransitionProperty = keyof AnimatableProperties
 
-interface TransitionStep {
+export interface TransitionStep {
   id?: string
   type: 'to' | 'delay'
   properties?: TransitionProperty[]
@@ -97,7 +104,7 @@ interface TransitionStep {
   ease?: string
 }
 
-type PlatformTextBindingField =
+export type PlatformTextBindingField =
   | 'platform'
   | 'username'
   | 'displayName'
@@ -107,6 +114,10 @@ type PlatformTextBindingField =
   | 'latestChatAuthor'
   | 'latestChatMessage'
   | 'isLive'
+  | 'statusTiktok'
+  | 'statusYoutube'
+  | 'viewerTiktok'
+  | 'viewerYoutube'
 
 interface PlatformTextBinding {
   enabled?: boolean
@@ -213,7 +224,7 @@ interface TextControlBinding {
   fallback?: string
 }
 
-type TextBinding = TextControlBinding | PlatformTextBinding | F1TextBinding | CounterTextBinding | EventStateTextBinding | TimerTextBinding | ClockTextBinding | ChatTextBinding
+export type TextBinding = TextControlBinding | PlatformTextBinding | F1TextBinding | CounterTextBinding | EventStateTextBinding | TimerTextBinding | ClockTextBinding | ChatTextBinding
 
 /** Infrastruktur Control Panel (fondasi #5/#6) â€” kontrol visibility elemen berdasarkan
  *  nilai Counter (dibanding dengan `matchValue` pakai `comparator`) atau Event State (elemen
@@ -223,21 +234,21 @@ type TextBinding = TextControlBinding | PlatformTextBinding | F1TextBinding | Co
  *  `chatNotif` (Fase C5) memakai state machine notifikasi chat milik server:
  *  `idle` / `showing`. `group` tidak dipakai untuk sumber ini.
  */
-interface StateBinding {
+export interface StateBinding {
   enabled?: boolean
-  source: 'counter' | 'eventState' | 'chatNotif'
+  source: 'counter' | 'eventState' | 'chatNotif' | 'joinNotif'
   group?: string
   fallbackState?: string
 }
 
-interface MarqueeConfig {
+export interface MarqueeConfig {
   enabled?: boolean
   speed?: number
   gap?: number
   direction?: 'rtl' | 'ltr'
 }
 
-interface ScrollConfig {
+export interface ScrollConfig {
   enabled?: boolean
   speed?: number
   gap?: number
@@ -246,7 +257,7 @@ interface ScrollConfig {
   yoyoDelay?: number
 }
 
-interface SceneElement {
+export interface SceneElement {
   id: string
   type: 'text' | 'shape' | 'badge' | 'image'
   name: string
@@ -255,6 +266,9 @@ interface SceneElement {
   width: number
   height: number
   rotation?: number
+  rotationX?: number
+  rotationY?: number
+  perspective?: number
   opacity?: number
   scale?: number
   zIndex?: number

@@ -1930,6 +1930,14 @@
     let isDirty = false
     let pendingCommitTimer = null
     let isRestoringHistory = false
+    let lastServerSceneSignature = ''
+    let hasExternalSceneConflict = false
+    let lastConflictToastSignature = ''
+    let isSavingScene = false
+
+    function computeSceneSignature(targetScene) {
+      return JSON.stringify(normalizeSceneClient(targetScene))
+    }
 
     function serializeSceneState() {
       return JSON.stringify(scene)
@@ -3036,6 +3044,9 @@
         if (res.ok) {
           const nextScene = normalizeSceneClient(await res.json())
           persistedSceneId = nextScene.id
+          lastServerSceneSignature = computeSceneSignature(nextScene)
+          hasExternalSceneConflict = false
+          lastConflictToastSignature = ''
           hydrateSceneEditor(nextScene, false)
           updateSceneUrl(nextScene.id)
           return
@@ -3303,6 +3314,17 @@
     }
 
     async function saveScene() {
+      if (hasExternalSceneConflict) {
+        const overwrite = await openStudioDialog({
+          title: 'External Update Detected',
+          message: 'This scene was modified externally (for example via MCP) while you had unsaved edits. Overwrite the external version with your Editor canvas?',
+          confirmLabel: 'Overwrite Server',
+          cancelLabel: 'Cancel',
+          danger: true,
+        })
+        if (!overwrite) return
+      }
+      isSavingScene = true
       try {
         scene.id = currentSceneId || scene.id || 'default'
         scene.name = sceneNameInputEl.value.trim() || scene.name || 'Default Scene'
@@ -3317,6 +3339,10 @@
         }
 
         persistedSceneId = payload?.data?.id || scene.id
+        const savedNorm = normalizeSceneClient(payload?.data || scene)
+        lastServerSceneSignature = JSON.stringify(savedNorm)
+        hasExternalSceneConflict = false
+        lastConflictToastSignature = ''
         await loadAvailableScenes()
         updateOverlayPreviewLink()
         markSceneSaved()
@@ -3324,6 +3350,82 @@
       } catch (err) {
         console.error('Failed to save scene:', err)
         showStudioToast(err.message || 'Failed to save scene', { variant: 'error' })
+      } finally {
+        isSavingScene = false
+      }
+    }
+
+    async function pollExternalSceneSync() {
+      if (document.hidden || isDragging || isResizing || isPanningCanvas || isSavingScene) return
+      const dialogBackdrop = document.getElementById('studio-dialog-backdrop')
+      if (dialogBackdrop && !dialogBackdrop.classList.contains('hidden')) return
+      if (!lastServerSceneSignature) return
+
+      try {
+        const res = await fetch('/api/scenes', { cache: 'no-store' })
+        if (!res.ok) return
+        const payload = await res.json()
+        const remoteScenes = Array.isArray(payload?.scenes) ? payload.scenes.map(normalizeSceneClient) : []
+        if (remoteScenes.length === 0) return
+
+        const remoteCollectionId = payload?.collection?.id || activeCollectionId
+        const collectionChanged = Boolean(remoteCollectionId && remoteCollectionId !== activeCollectionId)
+        const remoteSceneMetaSig = remoteScenes.map((s) => `${s.id}:${s.name}`).join('|')
+        const localSceneMetaSig = availableScenes.map((s) => `${s.id}:${s.name}`).join('|')
+        const sceneListChanged = remoteSceneMetaSig !== localSceneMetaSig
+
+        const remoteCurrent = remoteScenes.find((s) => s.id === currentSceneId) || remoteScenes[0]
+        const remoteSig = JSON.stringify(remoteCurrent)
+        const currentSceneChanged = remoteSig !== lastServerSceneSignature
+
+        if (!collectionChanged && !sceneListChanged && !currentSceneChanged) return
+
+        const activeTag = document.activeElement?.tagName
+        const isTypingInEditor = ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) &&
+          (document.getElementById('properties-panel')?.contains(document.activeElement) || document.activeElement === sceneNameInputEl)
+
+        if (!isDirty && !isTypingInEditor) {
+          if (collectionChanged) {
+            activeCollectionId = remoteCollectionId
+            await loadCollections()
+          }
+          availableScenes = remoteScenes
+          scene = remoteCurrent
+          currentSceneId = scene.id
+          persistedSceneId = scene.id
+          lastServerSceneSignature = remoteSig
+          hasExternalSceneConflict = false
+          lastConflictToastSignature = ''
+          updateSceneUrl(scene.id)
+          syncSceneControls()
+          syncSelectionViews()
+          updateSceneInfo()
+          updateBindingPreview()
+          resetHistoryToCurrentScene({ markSaved: true })
+          loadAssets()
+          showStudioToast('Synced external update', { durationMs: 2000 })
+          return
+        }
+
+        if (currentSceneChanged || collectionChanged) {
+          hasExternalSceneConflict = true
+          if (remoteSig !== lastConflictToastSignature) {
+            lastConflictToastSignature = remoteSig
+            showStudioToast('Scene updated externally (MCP). Reload to apply or Save to overwrite.', {
+              variant: 'warn',
+              actionLabel: 'Reload',
+              onAction: async () => {
+                hasExternalSceneConflict = false
+                lastConflictToastSignature = ''
+                isDirty = false
+                await reloadActiveCollectionState()
+              },
+              durationMs: 9000,
+            })
+          }
+        }
+      } catch {
+        // Ignore transient network errors during background poll
       }
     }
 
@@ -6488,6 +6590,7 @@
         renderLayers()
       })
       fitZoom()
+      setInterval(pollExternalSceneSync, 2500)
       setInterval(loadLiveStats, 2000)
       setInterval(loadF1Data, 30000)
       setInterval(loadPlatformConnectorStatus, 4000)

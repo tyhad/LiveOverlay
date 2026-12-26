@@ -179,6 +179,18 @@ State Control Panel disimpan di `control-state.json` (diabaikan Git, template di
 
 **Multi-output**: Untuk menampilkan scene berbeda secara bersamaan (misal portrait TikTok + landscape YouTube), tambahkan Browser Source baru dengan `?scene=` yang berbeda. Setiap instance overlay independen dan tetap tersinkron real-time.
 
+### 5. Integrasi AI Agent (MCP Server)
+
+LiveOverlay menyertakan Stdio MCP Server (`src/mcp.ts`) tanpa dependency tambahan agar AI agent (seperti Antigravity) dapat mengatur layout kanvas, elemen, animasi, binding, aset, Control Panel, konektor chat, F1GStats, dan Tebak Podium secara langsung:
+
+```bash
+bun run mcp
+```
+
+- Saat server utama (`bun run dev` / `bun start`) aktif, MCP berbicara langsung ke HTTP API lokal (`HOST`/`PORT`/`SETTINGS_SECRET` otomatis dibaca dari `.env`) sehingga overlay OBS maupun tab Editor yang sedang bersih (`!isDirty`) ikut tersinkron otomatis.
+- Saat server utama mati, operasi layout, collection, aset, Control Panel, dan konfigurasi F1 otomatis fallback menulis file lokal secara atomik.
+- Tab Editor (`public/index.html`) dilengkapi deteksi perubahan eksternal: auto-reload bila tidak ada editan lokal yang belum disimpan, atau menampilkan peringatan + dialog konfirmasi bila ada unsaved edits agar perubahan AI tidak tertimpa tidak sengaja.
+
 ---
 
 ## 🛠️ Perintah Script yang Tersedia
@@ -190,6 +202,7 @@ State Control Panel disimpan di `control-state.json` (diabaikan Git, template di
 | `bun run build` | Mengompilasi Tailwind CSS (`src/styles/input.css` ke `public/styles.css`) |
 | `bun run build:css` | Mengompilasi `src/styles/input.css` ke `public/styles.css` secara langsung |
 | `bun start` | Menjalankan server dalam mode produksi |
+| `bun run mcp` | Menjalankan Stdio MCP server (`src/mcp.ts`) untuk integrasi AI agent / Antigravity |
 | `bun run test` | Menjalankan seluruh regression test: Animation Engine, Control State, migrasi scene lama, chat hub/notif/config/connector/archive, stress test chat, dan integrasi overlay. Test integrasi overlay memakai `node --test` (jsdom belum kompatibel dengan runner Bun), jadi **Node.js 22.22.2+** perlu terpasang |
 | `bun run test:stress` | Stress test terintegrasi: 6 000 chat dari TikTok + YouTube selama 10 menit virtual, burst 50 chat/detik; memeriksa arsip lengkap, ring buffer 500, batas `maxQueue`, dan latensi feed |
 | `bun run test:overlay` | Hanya test integrasi overlay (state binding, visibilitas per state, arah transition, chat stack/notif) |

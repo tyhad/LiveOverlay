@@ -1362,7 +1362,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       scenes,
       activeSceneId: scenes[0]?.id || null,
       activeScene: scenes[0] || createDefaultScene(),
-      collection: { id: activeCollection.id, name: activeCollection.name },
+      collection: { id: activeCollection.id, name: activeCollection.name, updatedAt: activeCollection.updatedAt },
     }
   })
   .get('/api/scenes/:id', async ({ params, set }) => {

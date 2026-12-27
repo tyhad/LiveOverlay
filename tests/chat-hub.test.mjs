@@ -53,3 +53,32 @@ test('ChatHub sets resetRequired when since > sequence (e.g. after server restar
   assert.equal(res.items.length, 1)
   assert.equal(res.items[0].id, 'a')
 })
+
+test('ChatHub removeMessages purges deleted items, bumps modVersion, and dismisses active NotifQueue card', () => {
+  const changes = []
+  const notif = new NotifQueue({ displayMs: 4000, gapMs: 600 })
+  const hub = new ChatHub({
+    notif,
+    onChange: (reason) => changes.push(reason),
+  })
+  try {
+    hub.push({ id: 'tw-1', platform: 'twitch', author: 'BadUser', authorId: 'u1', message: 'spam', authorColor: '#ff0000' })
+    hub.push({ id: 'tw-2', platform: 'twitch', author: 'GoodUser', authorId: 'u2', message: 'nice' })
+    assert.equal(notif.getSnapshot().author, 'BadUser')
+    assert.equal(notif.getSnapshot().state, 'showing')
+
+    const v0 = hub.getModerationVersion()
+    assert.equal(hub.removeMessages({ platform: 'twitch', id: 'tw-1' }), true)
+    assert.equal(hub.getModerationVersion(), v0 + 1)
+    assert.equal(notif.getSnapshot().author, 'GoodUser')
+    assert.equal(hub.since(2, 50, v0).resetRequired, true)
+    assert.deepEqual(hub.since(2, 50, v0).items.map((it) => it.id), ['tw-2'])
+    assert.ok(changes.includes('delete'))
+
+    assert.equal(hub.removeMessages({ platform: 'twitch', clearAll: true }), true)
+    assert.equal(hub.size, 0)
+    assert.equal(notif.getSnapshot().state, 'idle')
+  } finally {
+    notif.stop()
+  }
+})

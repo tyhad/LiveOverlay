@@ -1,8 +1,38 @@
-export type ChatPlatform = 'tiktok' | 'youtube'
+export type ChatPlatform = 'tiktok' | 'youtube' | 'twitch'
 
 export interface ChatBadge {
-  type: 'owner' | 'mod' | 'sub' | 'gifter' | 'fan' | 'verified'
+  type: 'owner' | 'mod' | 'vip' | 'sub' | 'gifter' | 'fan' | 'verified'
   label: string
+  iconUrl?: string
+}
+
+export type ChatMessageRun =
+  | { type: 'text'; text: string }
+  | { type: 'emote'; id?: string; name: string; url: string; isSticker?: boolean }
+
+export type ChatEventKind =
+  | 'chat'
+  | 'superchat'
+  | 'sticker'
+  | 'membership'
+  | 'gift'
+  | 'bits'
+  | 'raid'
+  | 'announcement'
+
+export interface ChatHighlight {
+  label: string
+  amountText?: string
+  accentColor?: string
+  systemMessage?: string
+}
+
+export interface ChatModerateDeletePayload {
+  platform: ChatPlatform
+  id?: string
+  author?: string
+  authorId?: string
+  clearAll?: boolean
 }
 
 export interface ChatEvent {
@@ -10,10 +40,15 @@ export interface ChatEvent {
   id: string
   platform: ChatPlatform
   author: string
+  authorId?: string
+  authorColor?: string
   message: string
   ts: number
   avatar?: string
   badges?: ChatBadge[]
+  runs?: ChatMessageRun[]
+  kind?: ChatEventKind
+  highlight?: ChatHighlight
 }
 
 export interface TopViewerEntry {
@@ -38,10 +73,15 @@ export interface NotifSnapshot {
   state: 'idle' | 'showing'
   seq: number
   author: string
+  authorId?: string
+  authorColor?: string
   message: string
   platform: ChatPlatform | ''
   avatar?: string
   badges?: ChatBadge[]
+  runs?: ChatMessageRun[]
+  kind?: ChatEventKind
+  highlight?: ChatHighlight
   showUntil: number
   queueLength: number
   /** Mode review dari Control Panel: antrean live di-pause sementara. */
@@ -60,4 +100,6 @@ export interface PlatformStatus {
   /** Viewer count reported by this platform's most recent stats event. */
   viewerCount?: number
   quotaUnitsUsedToday?: number
+  activeMode?: 'innertube' | 'api'
+  resolvedVideoId?: string | null
 }

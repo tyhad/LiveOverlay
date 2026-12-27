@@ -74,6 +74,7 @@ test('subtitle formatting helpers and export (SRT, VTT, CSV, JSON)', async () =>
     manager.appendChat({ seq: 1, id: '1', platform: 'tiktok', author: 'Alice', message: 'Chat 1', ts: baseTs + 1000 })
     manager.appendChat({ seq: 2, id: '2', platform: 'youtube', author: 'Bob', message: 'Chat 2 <tag> & more', ts: baseTs + 3000 })
     manager.appendChat({ seq: 3, id: '3', platform: 'tiktok', author: 'Hacker', message: '=cmd|/c calc!A0', ts: baseTs + 5000 })
+    manager.appendChat({ seq: 4, id: '4', platform: 'twitch', author: 'Charlie', message: 'Hi Twitch', ts: baseTs + 6000 })
     await manager.flush()
     clock += 10000
     await manager.endSession()
@@ -84,6 +85,7 @@ test('subtitle formatting helpers and export (SRT, VTT, CSV, JSON)', async () =>
     assert.ok(vtt.content.includes('&lt;tag&gt; &amp; more'), 'VTT should escape HTML entities')
     assert.ok(vtt.content.includes('[TT] Alice: Chat 1'))
     assert.ok(vtt.content.includes('[YT] Bob: Chat 2'))
+    assert.ok(vtt.content.includes('[TW] Charlie: Hi Twitch'))
 
     // SRT stack mode
     const srt = await manager.exportSession(sessionId, { format: 'srt', mode: 'stack', lines: 3, ttl: 8 })

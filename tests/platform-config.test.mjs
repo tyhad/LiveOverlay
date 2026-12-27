@@ -15,11 +15,23 @@ test('legacy connector config migrates to v2 without losing fields', () => {
   assert.equal(config.notif.displayMs, 1_500)
 })
 
-test('v2 config preserves both independent toggles and clamps notification gap', () => {
-  const { config, migrated } = normalizePlatformConfig({ version: 2, tiktok: { enabled: true, username: 'tt' }, youtube: { enabled: true, apiKey: 'key' }, notif: { gapMs: 1 } })
+test('v2 config preserves independent toggles, defaults YouTube to innertube, and adds Twitch + simulcast settings', () => {
+  const { config, migrated } = normalizePlatformConfig({
+    version: 2,
+    tiktok: { enabled: true, username: 'tt' },
+    youtube: { enabled: true, apiKey: 'key', videoId: 'vid12345678' },
+    notif: { gapMs: 1 },
+  })
   assert.equal(migrated, false)
   assert.equal(config.tiktok.enabled, true)
   assert.equal(config.youtube.enabled, true)
+  assert.equal(config.youtube.mode, 'innertube')
+  assert.equal(config.youtube.target, 'vid12345678')
+  assert.equal(config.youtube.apiPollIntervalMs, 7_000)
+  assert.equal(config.youtube.autoFallbackToApi, true)
+  assert.deepEqual(config.twitch, { enabled: false, channel: '' })
+  assert.equal(config.chatFormat.twitchTag, '[TW]')
+  assert.equal(config.chatFormat.hidePlatformTags, false)
   assert.equal(config.notif.gapMs, 300)
 })
 

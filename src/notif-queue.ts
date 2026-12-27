@@ -1,4 +1,4 @@
-import type { ChatEvent, NotifSnapshot } from './chat-types'
+import type { ChatEvent, ChatModerateDeletePayload, NotifSnapshot } from './chat-types'
 
 /** Chat yang sudah sempat tampil dan boleh direview ulang dari Control Panel. */
 const HISTORY_LIMIT = 100
@@ -10,20 +10,35 @@ export interface NotifQueueOptions {
   now?: () => number
   setTimeout?: (fn: () => void, ms: number) => unknown
   clearTimeout?: (id: unknown) => void
+  onChange?: (snapshot: NotifSnapshot) => void
 }
 
 type SnapshotCore = Omit<NotifSnapshot, 'reviewing' | 'reviewIndex' | 'reviewTotal'>
+
+function matchesDeleteCriteria(
+  item: Pick<ChatEvent, 'platform' | 'id' | 'author' | 'authorId'>,
+  criteria: ChatModerateDeletePayload,
+): boolean {
+  if (item.platform !== criteria.platform) return false
+  if (criteria.clearAll) return true
+  if (criteria.id && item.id === criteria.id) return true
+  if (criteria.authorId && item.authorId && item.authorId === criteria.authorId) return true
+  if (criteria.author && item.author.toLowerCase() === criteria.author.toLowerCase()) return true
+  return false
+}
 
 /** Server-owned notification state; browser sources merely observe this snapshot. */
 export class NotifQueue {
   private readonly now: () => number
   private readonly schedule: (fn: () => void, ms: number) => unknown
   private readonly cancel: (id: unknown) => void
+  private readonly onChange?: (snapshot: NotifSnapshot) => void
   private displayMs: number
   private gapMs: number
   private maxQueue: number
   private queue: ChatEvent[] = []
   private history: ChatEvent[] = []
+  private currentEvent: ChatEvent | null = null
   private reviewing = false
   private reviewIndex = 0
   private timer: unknown = null
@@ -34,9 +49,19 @@ export class NotifQueue {
     this.now = options.now || Date.now
     this.schedule = options.setTimeout || setTimeout
     this.cancel = options.clearTimeout || ((id) => clearTimeout(id as ReturnType<typeof setTimeout>))
+    this.onChange = options.onChange
     this.displayMs = Math.max(1_500, Number(options.displayMs) || 4_000)
     this.gapMs = Math.max(300, Number(options.gapMs) || 600)
     this.maxQueue = Math.max(1, Math.floor(Number(options.maxQueue) || 20))
+  }
+
+  private emitChange(): void {
+    if (!this.onChange) return
+    try {
+      this.onChange(this.getSnapshot())
+    } catch {
+      // Never break queue state transitions due to observer errors
+    }
   }
 
   configure(options: Pick<NotifQueueOptions, 'displayMs' | 'gapMs' | 'maxQueue'>): void {
@@ -52,7 +77,58 @@ export class NotifQueue {
     this.queue.push(event)
     while (this.queue.length > this.maxQueue) this.queue.shift()
     this.syncLength()
-    if (this.snapshot.state === 'idle' && this.timer === null) this.showNext()
+    if (this.snapshot.state === 'idle' && this.timer === null) {
+      this.showNext()
+    } else {
+      this.emitChange()
+    }
+  }
+
+  removeMessages(criteria: ChatModerateDeletePayload): boolean {
+    if (!criteria || !criteria.platform) return false
+    let changed = false
+
+    const prevQueueLen = this.queue.length
+    this.queue = this.queue.filter((ev) => !matchesDeleteCriteria(ev, criteria))
+    if (this.queue.length !== prevQueueLen) changed = true
+
+    const prevHistoryLen = this.history.length
+    const removedBeforeReview = this.reviewing
+      ? this.history.slice(0, this.reviewIndex).filter((ev) => matchesDeleteCriteria(ev, criteria)).length
+      : 0
+    this.history = this.history.filter((ev) => !matchesDeleteCriteria(ev, criteria))
+    if (this.history.length !== prevHistoryLen) {
+      changed = true
+      if (this.reviewing) {
+        this.reviewIndex = Math.max(0, Math.min(this.history.length - 1, this.reviewIndex - removedBeforeReview))
+      }
+    }
+
+    const currentMatches = this.currentEvent && matchesDeleteCriteria(this.currentEvent, criteria)
+    if (currentMatches) {
+      changed = true
+      this.cancelTimer()
+      this.currentEvent = null
+      this.reviewing = false
+      this.reviewIndex = 0
+      this.snapshot = {
+        state: 'idle',
+        seq: 0,
+        author: '',
+        message: '',
+        platform: '',
+        showUntil: 0,
+        queueLength: this.queue.length,
+      }
+      if (this.queue.length > 0) {
+        this.showNext()
+        return true
+      }
+    }
+
+    this.syncLength()
+    if (changed) this.emitChange()
+    return changed
   }
 
   getSnapshot(): NotifSnapshot {
@@ -85,6 +161,7 @@ export class NotifQueue {
         return this.getSnapshot()
       }
       this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: 0 }
+      this.emitChange()
       return this.getSnapshot()
     }
     if (direction === 'down') {
@@ -107,9 +184,11 @@ export class NotifQueue {
     this.cancelTimer()
     this.queue = []
     this.history = []
+    this.currentEvent = null
     this.reviewing = false
     this.reviewIndex = 0
     this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: 0 }
+    this.emitChange()
   }
 
   private cancelTimer(): void {
@@ -127,25 +206,38 @@ export class NotifQueue {
 
   private syncLength(): void { this.snapshot.queueLength = this.queue.length }
 
-  private showEvent(event: ChatEvent): void {
-    this.pushHistory(event)
-    this.syncLength()
-    const showUntil = this.now() + this.displayMs
-    this.snapshot = {
+  private buildSnapshotCore(event: ChatEvent, showUntil: number): SnapshotCore {
+    return {
       state: 'showing',
       seq: event.seq,
       author: event.author,
+      ...(event.authorId ? { authorId: event.authorId } : {}),
+      ...(event.authorColor ? { authorColor: event.authorColor } : {}),
       message: event.message,
       platform: event.platform,
       avatar: event.avatar || '',
       badges: event.badges || [],
+      ...(event.runs && event.runs.length > 0 ? { runs: event.runs } : {}),
+      ...(event.kind ? { kind: event.kind } : {}),
+      ...(event.highlight ? { highlight: event.highlight } : {}),
       showUntil,
       queueLength: this.queue.length,
     }
+  }
+
+  private showEvent(event: ChatEvent): void {
+    this.currentEvent = event
+    this.pushHistory(event)
+    this.syncLength()
+    const showUntil = this.now() + this.displayMs
+    this.snapshot = this.buildSnapshotCore(event, showUntil)
+    this.emitChange()
+
     const token = ++this.timerToken
     this.timer = this.schedule(() => {
       if (token !== this.timerToken) return
       this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0, queueLength: this.queue.length }
+      this.emitChange()
       this.timer = this.schedule(() => {
         if (token !== this.timerToken) return
         this.timer = null
@@ -169,25 +261,20 @@ export class NotifQueue {
       this.cancelTimer()
       this.reviewing = true
     }
+    this.currentEvent = event
     this.reviewIndex = index
-    this.snapshot = {
-      state: 'showing',
-      seq: event.seq,
-      author: event.author,
-      message: event.message,
-      platform: event.platform,
-      avatar: event.avatar || '',
-      badges: event.badges || [],
-      showUntil: 0,
-      queueLength: this.queue.length,
-    }
+    this.snapshot = this.buildSnapshotCore(event, 0)
+    this.emitChange()
     return this.getSnapshot()
   }
 
   private exitReview(): NotifSnapshot {
     this.reviewing = false
     if (this.queue.length > 0) this.showNext()
-    else this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0 }
+    else {
+      this.snapshot = { ...this.snapshot, state: 'idle', showUntil: 0 }
+      this.emitChange()
+    }
     return this.getSnapshot()
   }
 }

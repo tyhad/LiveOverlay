@@ -1,22 +1,27 @@
 ;(function (global) {
-  const tags = { tiktok: '[TT]', youtube: '[YT]' }
+  const tags = { tiktok: '[TT]', youtube: '[YT]', twitch: '[TW]' }
   const PODIUM_COLORS = { hit: '#3ddc84', near: '#ffd23f', miss: '#ff6b63' }
-  const TOKEN_MARKER = /\uE000(tiktok|youtube)\uE001|\uE002(hit|near|miss)\uE003([^\uE000-\uE004]*)\uE004/gi
+  const TOKEN_MARKER = /\uE000(tiktok|youtube|twitch)\uE001|\uE002(hit|near|miss)\uE003([^\uE000-\uE004]*)\uE004/gi
   const MARKUP_TAG = /\[(?:#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})|(\/)|bg=#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})|(\/bg)|([bius])|(\/[bius]))\]/gi
   const stripMarker = (value) => String(value || '').replace(/[\uE000-\uE004]/g, '')
+  const SAFE_HEX_COLOR = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/
+  const SAFE_URL_RE = /^https?:\/\//i
 
   /** Placeholder {platformTag} jadi marker privat; renderText() yang mengubahnya jadi
    *  <img> kalau ikon platform tersedia, atau teks tag biasa kalau tidak. */
   function formatChat(event, template, options) {
     const platform = event.platform || ''
-    const icon = options?.icons?.[platform]
+    const hideTag = options?.hidePlatformTags === true
+    const icon = hideTag ? '' : options?.icons?.[platform]
+    const platformTag = hideTag ? '' : (icon ? `\uE000${platform}\uE001` : (options?.tags?.[platform] || tags[platform] || ''))
     const values = {
-      platformTag: icon ? `\uE000${platform}\uE001` : (options?.tags?.[platform] || tags[platform] || ''),
+      platformTag,
       platform, author: stripMarker(event.author), message: stripMarker(event.message),
     }
     return String(template || '{author}: {message}')
       .replace(/\\n/g, '\n')
       .replace(/\{(platformTag|platform|author|message)\}/g, (_, key) => values[key])
+      .replace(/^ +/, (lead) => (hideTag ? '' : lead))
   }
 
   function stripIcons(text, options) {
@@ -297,10 +302,46 @@
   const BADGE_STYLES = {
     owner: { bg: '#fe2c55', color: '#ffffff' },
     mod: { bg: '#3b82f6', color: '#ffffff' },
+    vip: { bg: '#a855f7', color: '#ffffff' },
     sub: { bg: '#10b981', color: '#ffffff' },
     gifter: { bg: 'rgba(245, 158, 11, 0.92)', color: '#111827' },
     fan: { bg: 'rgba(236, 72, 153, 0.92)', color: '#ffffff' },
     verified: { bg: '#20d5ec', color: '#0f172a' },
+  }
+
+  /** Render teks atau array `runs` (teks + emote/stiker `<img>` aman tanpa innerHTML). */
+  function appendMessageContent(doc, targetEl, item, overrideText) {
+    const hasRuns = overrideText === undefined && Array.isArray(item?.runs) && item.runs.length > 0
+    if (!hasRuns) {
+      targetEl.textContent = stripMarker(overrideText !== undefined ? overrideText : (item?.message || ''))
+      return
+    }
+    targetEl.replaceChildren()
+    for (const run of item.runs) {
+      if (!run || typeof run !== 'object') continue
+      if (run.type === 'emote' && typeof run.url === 'string' && SAFE_URL_RE.test(run.url)) {
+        const label = stripMarker(run.name || '')
+        const img = doc.createElement('img')
+        img.className = run.isSticker ? 'tt-chat-sticker' : 'tt-chat-emote'
+        img.src = run.url
+        img.alt = label
+        img.draggable = false
+        img.referrerPolicy = 'no-referrer'
+        img.style.height = run.isSticker ? '2.6em' : '1.3em'
+        img.style.width = run.isSticker ? 'auto' : 'auto'
+        img.style.maxWidth = run.isSticker ? '5em' : '3em'
+        img.style.objectFit = 'contain'
+        img.style.verticalAlign = run.isSticker ? 'middle' : '-0.25em'
+        img.style.margin = '0 0.08em'
+        img.style.display = 'inline-block'
+        img.addEventListener('error', () => {
+          img.replaceWith(doc.createTextNode(label))
+        })
+        targetEl.appendChild(img)
+      } else {
+        targetEl.appendChild(doc.createTextNode(stripMarker(run.text ?? run.name ?? '')))
+      }
+    }
   }
 
   function pickAvatarColor(name) {
@@ -627,7 +668,12 @@
     msgWrap.className = 'f1-radio-msg-wrap'
     const msgEl = doc.createElement('div')
     msgEl.className = 'f1-radio-msg'
-    msgEl.textContent = resolvedMsg
+    const usedCommand = theme.matchedBy === 'command'
+    if (!usedCommand && Array.isArray(item?.runs) && item.runs.length > 0) {
+      appendMessageContent(doc, msgEl, item)
+    } else {
+      msgEl.textContent = resolvedMsg
+    }
     msgEl.style.webkitLineClamp = '2'
     msgEl.style.lineClamp = '2'
     msgWrap.appendChild(msgEl)
@@ -851,12 +897,15 @@
     ;(doc.head || doc.documentElement || doc.body).appendChild(style)
   }
 
-  function resolveYtGamingRole(item) {
+  function resolveYtGamingRole(item, options) {
     const badges = Array.isArray(item?.badges) ? item.badges : []
     if (badges.some((b) => b?.type === 'owner')) return { role: 'host', badge: 'HOST' }
     if (badges.some((b) => b?.type === 'mod')) return { role: 'mod', badge: 'MOD' }
+    if (badges.some((b) => b?.type === 'vip')) return { role: 'member', badge: 'VIP' }
     if (badges.some((b) => b?.type === 'sub')) return { role: 'member', badge: 'MEMBER' }
-    return { role: 'viewer', badge: item?.platform === 'tiktok' ? 'TT' : 'YT' }
+    if (options?.hidePlatformTags) return { role: 'viewer', badge: 'CHAT' }
+    const p = item?.platform
+    return { role: 'viewer', badge: p === 'tiktok' ? 'TT' : (p === 'twitch' ? 'TW' : 'YT') }
   }
 
   function createSvgPath(doc, attrs) {
@@ -886,11 +935,13 @@
     const doc = target.ownerDocument || document
     ensureYtGamingStyles(doc)
 
-    const { role, badge } = resolveYtGamingRole(item)
+    const { role, badge } = resolveYtGamingRole(item, options)
     const platform = item?.platform || ''
     const author = stripMarker(item?.author || 'viewer')
     const message = stripMarker(item?.message || '').trim()
     const animate = options?.animate !== false
+    const runsSig = Array.isArray(item?.runs) ? item.runs.map((r) => `${r.type}:${r.name || r.text || ''}:${r.url || ''}`).join(',') : ''
+    const hlSig = item?.highlight ? `${item.highlight.label}:${item.highlight.amountText || ''}` : ''
 
     const rawFontSize = Math.max(10, Number(options?.fontSize) || 20)
     const boxWidth = Number(options?.boxWidth) || 0
@@ -910,6 +961,8 @@
       role,
       badge,
       msgAlign,
+      runsSig,
+      hlSig,
       Math.round(cardFontSize * 10),
       Math.round(innerWidth),
       Math.round(innerHeight),
@@ -967,7 +1020,7 @@
     const msgEl = doc.createElement('p')
     msgEl.className = 'ty-chat-message'
     msgEl.style.textAlign = msgAlign
-    msgEl.textContent = message
+    appendMessageContent(doc, msgEl, item)
 
     const chromeHeightPx = cardFontSize * 8.95 + 4
     const lineHeightPx = cardFontSize * 1.38
@@ -979,7 +1032,9 @@
 
     const metaEl = doc.createElement('div')
     metaEl.className = 'ty-chat-meta'
-    metaEl.textContent = 'LIVE CHAT · JUST NOW'
+    metaEl.textContent = item?.highlight?.label
+      ? [item.highlight.label, item.highlight.amountText].filter(Boolean).join(' · ')
+      : 'LIVE CHAT · JUST NOW'
 
     body.appendChild(msgEl)
     body.appendChild(metaEl)
@@ -1138,26 +1193,29 @@
       if (alignRight) meta.style.justifyContent = 'flex-end'
 
       const platform = item.platform || ''
-      const iconSrc = icon(platform)
-      if (iconSrc) {
-        const pImg = document.createElement('img')
-        pImg.className = 'tt-chat-platform-icon'
-        pImg.src = iconSrc
-        pImg.alt = tag(platform)
-        pImg.draggable = false
-        pImg.style.height = '0.9em'
-        pImg.style.width = '0.9em'
-        pImg.style.objectFit = 'contain'
-        pImg.style.flexShrink = '0'
-        meta.appendChild(pImg)
-      } else if (tag(platform)) {
-        const pTag = document.createElement('span')
-        pTag.className = 'tt-chat-platform-tag'
-        pTag.textContent = tag(platform)
-        pTag.style.fontSize = '0.72em'
-        pTag.style.fontWeight = '700'
-        pTag.style.opacity = '0.8'
-        meta.appendChild(pTag)
+      const hidePlatformTags = options?.hidePlatformTags === true
+      if (!hidePlatformTags) {
+        const iconSrc = icon(platform)
+        if (iconSrc) {
+          const pImg = document.createElement('img')
+          pImg.className = 'tt-chat-platform-icon'
+          pImg.src = iconSrc
+          pImg.alt = tag(platform)
+          pImg.draggable = false
+          pImg.style.height = '0.9em'
+          pImg.style.width = '0.9em'
+          pImg.style.objectFit = 'contain'
+          pImg.style.flexShrink = '0'
+          meta.appendChild(pImg)
+        } else if (tag(platform)) {
+          const pTag = document.createElement('span')
+          pTag.className = 'tt-chat-platform-tag'
+          pTag.textContent = tag(platform)
+          pTag.style.fontSize = '0.72em'
+          pTag.style.fontWeight = '700'
+          pTag.style.opacity = '0.8'
+          meta.appendChild(pTag)
+        }
       }
 
       const badges = Array.isArray(item.badges) ? item.badges.slice(0, 4) : []
@@ -1166,17 +1224,55 @@
         const style = BADGE_STYLES[b.type] || { bg: 'rgba(255,255,255,0.2)', color: '#ffffff' }
         const badgeEl = document.createElement('span')
         badgeEl.className = `tt-chat-badge tt-chat-badge--${b.type || 'default'}`
-        badgeEl.textContent = String(b.label)
+        if (b.iconUrl && SAFE_URL_RE.test(b.iconUrl)) {
+          const bImg = document.createElement('img')
+          bImg.src = b.iconUrl
+          bImg.alt = String(b.label)
+          bImg.draggable = false
+          bImg.referrerPolicy = 'no-referrer'
+          bImg.style.height = '0.95em'
+          bImg.style.width = '0.95em'
+          bImg.style.objectFit = 'contain'
+          bImg.style.display = 'block'
+          badgeEl.style.padding = '0.05em'
+          badgeEl.style.background = 'transparent'
+          badgeEl.addEventListener('error', () => {
+            badgeEl.textContent = String(b.label)
+            badgeEl.style.padding = '0.12em 0.42em'
+            badgeEl.style.background = style.bg
+            badgeEl.style.color = style.color
+          })
+          badgeEl.appendChild(bImg)
+        } else {
+          badgeEl.textContent = String(b.label)
+          badgeEl.style.padding = '0.12em 0.42em'
+          badgeEl.style.background = style.bg
+          badgeEl.style.color = style.color
+        }
         badgeEl.style.fontSize = '0.62em'
         badgeEl.style.fontWeight = '800'
-        badgeEl.style.padding = '0.12em 0.42em'
         badgeEl.style.borderRadius = '9999px'
         badgeEl.style.lineHeight = '1.15'
         badgeEl.style.letterSpacing = '0.02em'
-        badgeEl.style.background = style.bg
-        badgeEl.style.color = style.color
         badgeEl.style.flexShrink = '0'
         meta.appendChild(badgeEl)
+      }
+
+      if (item.highlight && item.highlight.label) {
+        const hl = item.highlight
+        const hlEl = document.createElement('span')
+        hlEl.className = 'tt-chat-highlight'
+        hlEl.textContent = [hl.label, hl.amountText].filter(Boolean).join(' · ')
+        hlEl.style.fontSize = '0.62em'
+        hlEl.style.fontWeight = '800'
+        hlEl.style.padding = '0.12em 0.48em'
+        hlEl.style.borderRadius = '9999px'
+        hlEl.style.lineHeight = '1.15'
+        hlEl.style.letterSpacing = '0.03em'
+        hlEl.style.background = (typeof hl.accentColor === 'string' && SAFE_HEX_COLOR.test(hl.accentColor)) ? hl.accentColor : '#f59e0b'
+        hlEl.style.color = '#ffffff'
+        hlEl.style.flexShrink = '0'
+        meta.appendChild(hlEl)
       }
 
       const authorEl = document.createElement('span')
@@ -1184,7 +1280,9 @@
       authorEl.textContent = stripMarker(item.author || 'viewer')
       authorEl.style.fontSize = '0.82em'
       authorEl.style.fontWeight = '700'
-      authorEl.style.color = 'rgba(255, 255, 255, 0.72)'
+      authorEl.style.color = (typeof item.authorColor === 'string' && SAFE_HEX_COLOR.test(item.authorColor))
+        ? item.authorColor
+        : 'rgba(255, 255, 255, 0.72)'
       authorEl.style.whiteSpace = 'nowrap'
       authorEl.style.overflow = 'hidden'
       authorEl.style.textOverflow = 'ellipsis'
@@ -1203,7 +1301,7 @@
         msgEl.style.fontWeight = '600'
         msgEl.style.color = '#34d399'
       } else {
-        msgEl.textContent = stripMarker(item.message || '')
+        appendMessageContent(document, msgEl, item)
         msgEl.style.fontSize = '1em'
       }
       msgEl.style.lineHeight = '1.3'
@@ -1211,6 +1309,18 @@
       msgEl.style.wordBreak = 'break-word'
 
       body.appendChild(meta)
+      if (mode === 'single' || mode === 'stack') {
+        const sysMsg = item.highlight?.systemMessage
+        if (sysMsg && sysMsg !== item.message) {
+          const sysEl = document.createElement('div')
+          sysEl.className = 'tt-chat-system-msg'
+          sysEl.textContent = stripMarker(sysMsg)
+          sysEl.style.fontSize = '0.78em'
+          sysEl.style.opacity = '0.8'
+          sysEl.style.fontStyle = 'italic'
+          body.appendChild(sysEl)
+        }
+      }
       body.appendChild(msgEl)
       row.appendChild(avatarWrap)
       row.appendChild(body)
@@ -1220,5 +1330,5 @@
     target.replaceChildren(list)
   }
 
-  global.ChatFormat = { formatChat, tags, stripIcons, parseRichText, stripMarkup, renderText, renderChatList, renderF1RadioCard, renderYtGamingCard }
+  global.ChatFormat = { formatChat, tags, stripIcons, parseRichText, stripMarkup, renderText, renderChatList, renderF1RadioCard, renderYtGamingCard, appendMessageContent }
 })(window)

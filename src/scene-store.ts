@@ -116,8 +116,10 @@ export type PlatformTextBindingField =
   | 'isLive'
   | 'statusTiktok'
   | 'statusYoutube'
+  | 'statusTwitch'
   | 'viewerTiktok'
   | 'viewerYoutube'
+  | 'viewerTwitch'
 
 interface PlatformTextBinding {
   enabled?: boolean
@@ -203,6 +205,8 @@ interface ChatTextBinding {
   field: 'stack' | 'notif' | 'topViewers' | 'followers' | 'join'
   /** Khusus `notif`: gaya tampilan kartu ('tiktok' default | 'f1Radio' | 'ytGaming'). */
   displayStyle?: 'tiktok' | 'f1Radio' | 'ytGaming'
+  /** Filter platform opsional untuk kepatuhan simulcasting Twitch ('all' default). */
+  platformFilter?: 'all' | 'tiktok' | 'youtube' | 'twitch'
   /** Khusus `stack`: jumlah baris terakhir, default 5, rentang 1â€“30. */
   lines?: number
   /** Placeholder: {platformTag}, {platform}, {author}, {message}. */

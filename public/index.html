@@ -951,8 +951,10 @@
                 class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none">
                 <option value="statusTiktok">Status TikTok</option>
                 <option value="statusYoutube">Status YouTube</option>
+                <option value="statusTwitch">Status Twitch</option>
                 <option value="viewerTiktok">Viewers TikTok</option>
                 <option value="viewerYoutube">Viewers YouTube</option>
+                <option value="viewerTwitch">Viewers Twitch</option>
               </select>
               <p class="text-xs text-slate-500 mt-1">Legacy fields remain readable for older scenes but are hidden for new bindings.</p>
             </div>
@@ -984,6 +986,16 @@
                     <option value="ytGaming">YouTube Gaming</option>
                   </select>
                 </div>
+              </div>
+              <div>
+                <label for="prop-chat-platform-filter" class="block text-[11px] text-slate-400 mb-1">Platform Filter</label>
+                <select id="prop-chat-platform-filter"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none">
+                  <option value="all">All Platforms (TT + YT + TW)</option>
+                  <option value="tiktok">TikTok Only</option>
+                  <option value="youtube">YouTube Only</option>
+                  <option value="twitch">Twitch Only</option>
+                </select>
               </div>
               <div id="chat-f1-preview-group" class="hidden space-y-1">
                 <label for="prop-chat-f1-preview" class="block text-[11px] text-slate-400">F1 Theme Preview (Editor)</label>
@@ -2434,10 +2446,12 @@
     // Editor tidak memegang urutan chat; ia hanya menampilkan tail dari feed
     // server supaya binding Chat Stack / Chat Notification bisa dipreview.
     const EDITOR_CHAT_BUFFER_LIMIT = 50
-    const DEFAULT_CHAT_TAGS = { tiktok: '[TT]', youtube: '[YT]' }
+    const DEFAULT_CHAT_TAGS = { tiktok: '[TT]', youtube: '[YT]', twitch: '[TW]' }
     const VALID_CHAT_FIELDS = ['stack', 'notif', 'topViewers', 'followers', 'join']
     const VALID_CHAT_DISPLAY_STYLES = ['tiktok', 'f1Radio', 'ytGaming']
+    const VALID_CHAT_PLATFORM_FILTERS = ['all', 'tiktok', 'youtube', 'twitch']
     const normalizeChatDisplayStyle = (value) => (VALID_CHAT_DISPLAY_STYLES.includes(value) ? value : 'tiktok')
+    const normalizeChatPlatformFilter = (value) => (VALID_CHAT_PLATFORM_FILTERS.includes(value) ? value : 'all')
     const CHAT_FIELD_LABELS = { stack: 'Chat Stack', notif: 'Chat Notification', topViewers: 'Top Viewers', followers: 'New Followers', join: 'Join Live' }
     let editorChatEvents = []
     let editorChatSeq = 0
@@ -2447,7 +2461,8 @@
     let editorTopViewers = []
     let editorFollowers = []
     let editorChatTags = { ...DEFAULT_CHAT_TAGS }
-    let editorChatIcons = { tiktok: '', youtube: '' }
+    let editorChatIcons = { tiktok: '', youtube: '', twitch: '' }
+    let editorHidePlatformTags = false
     let editorF1Logos = {}
     let editorF1RadioKeywords = { teams: {}, drivers: [] }
     let editorF1PreviewKey = 'auto'
@@ -2461,7 +2476,7 @@
       host: { platform: 'youtube', author: '@tyhad', message: 'Selamat datang di stream gaming malam ini bro!', badges: [{ type: 'owner', label: 'HOST' }] },
     })
     let lastEditorF1ConfigHash = ''
-    let editorPlatformStatus = { tiktok: null, youtube: null }
+    let editorPlatformStatus = { tiktok: null, youtube: null, twitch: null }
 
     function formatEditorChatLine(event, template) {
       const safe = {
@@ -2470,12 +2485,17 @@
         message: String(event?.message || ''),
       }
       if (window.ChatFormat?.formatChat) {
-        return window.ChatFormat.formatChat(safe, template, { tags: editorChatTags, icons: editorChatIcons })
+        return window.ChatFormat.formatChat(safe, template, { tags: editorChatTags, icons: editorChatIcons, hidePlatformTags: editorHidePlatformTags })
       }
       return String(template || '{author}: {message}').replace(/\\n/g, '\n').replace(/\{(platformTag|platform|author|message)\}/g, (_, key) => {
-        if (key === 'platformTag') return editorChatTags[safe.platform] || DEFAULT_CHAT_TAGS[safe.platform] || ''
+        if (key === 'platformTag') return editorHidePlatformTags ? '' : (editorChatTags[safe.platform] || DEFAULT_CHAT_TAGS[safe.platform] || '')
         return safe[key] || ''
       })
+    }
+
+    function matchesEditorPlatformFilter(binding, platform) {
+      const f = normalizeChatPlatformFilter(binding?.platformFilter)
+      return f === 'all' || platform === f
     }
 
     function resolveEditorChatItems(binding) {
@@ -2497,12 +2517,16 @@
         ].slice(-lineCount)
       }
       if (field === 'stack') {
-        const live = editorChatEvents.slice(-lineCount).filter((event) => String(event?.message || '').trim() !== '')
+        const live = editorChatEvents
+          .filter((event) => String(event?.message || '').trim() !== '' && matchesEditorPlatformFilter(binding, event.platform))
+          .slice(-lineCount)
         if (live.length > 0) return live
-        return [
+        const samples = [
           { platform: 'tiktok', author: 'ViewerTikTok', message: 'Keren banget stream-nya!', badges: [{ type: 'sub', label: 'SUB' }] },
           { platform: 'youtube', author: 'ViewerYouTube', message: 'Gas terus bang!', badges: [{ type: 'mod', label: 'MOD' }] },
-        ].slice(-lineCount)
+          { platform: 'twitch', author: 'ViewerTwitch', authorColor: '#9146ff', message: 'Paddock hype!', badges: [{ type: 'vip', label: 'VIP' }] },
+        ].filter((item) => matchesEditorPlatformFilter(binding, item.platform))
+        return samples.slice(-lineCount)
       }
       if (field === 'notif' && binding?.displayStyle === 'f1Radio' && editorF1PreviewKey !== 'auto') {
         const preset = window.F1RadioTheme?.EDITOR_PREVIEW_PRESETS?.[editorF1PreviewKey]
@@ -2548,6 +2572,7 @@
         const rawLines = Number(binding?.lines)
         const lineCount = Math.max(1, Math.min(30, Number.isFinite(rawLines) && rawLines > 0 ? Math.round(rawLines) : 5))
         return editorChatEvents
+          .filter((event) => matchesEditorPlatformFilter(binding, event.platform))
           .slice(-lineCount)
           .map((event) => formatEditorChatLine(event, template))
           .filter((line) => line.trim() !== '')
@@ -2555,16 +2580,19 @@
       }
       if (field !== 'notif') return ''
       if (!editorChatNotif.author && !editorChatNotif.message) return ''
+      if (!matchesEditorPlatformFilter(binding, editorChatNotif.platform)) return ''
       return formatEditorChatLine({ platform: editorChatNotif.platform, author: editorChatNotif.author, message: editorChatNotif.message }, template)
     }
 
-    /** Status per platform untuk field baru D1: Status/Viewers TikTok & YouTube. */
+    /** Status per platform untuk field baru D1: Status/Viewers TikTok, YouTube & Twitch. */
     function getEditorPlatformField(field) {
       const map = {
         statusTiktok: ['tiktok', 'isLive'],
         statusYoutube: ['youtube', 'isLive'],
+        statusTwitch: ['twitch', 'isLive'],
         viewerTiktok: ['tiktok', 'viewerCount'],
         viewerYoutube: ['youtube', 'viewerCount'],
+        viewerTwitch: ['twitch', 'viewerCount'],
       }
       const target = map[field]
       if (!target) return undefined
@@ -2813,7 +2841,7 @@
         return `Source: F1GStats (Local DB) | Season: ${f1Data.season || '-'} | Fetched: ${stamp}`
       }
 
-      if (['statusTiktok', 'statusYoutube', 'viewerTiktok', 'viewerYoutube'].includes(binding?.field)) {
+      if (['statusTiktok', 'statusYoutube', 'statusTwitch', 'viewerTiktok', 'viewerYoutube', 'viewerTwitch'].includes(binding?.field)) {
         return `Source: ${binding.field} | Per-platform status (chat feed)`
       }
 
@@ -2871,6 +2899,7 @@
           'prop-chat-field',
           'prop-chat-lines',
           'prop-chat-display-style',
+          'prop-chat-platform-filter',
           'prop-chat-f1-preview',
           'prop-chat-ytgaming-preview',
           'prop-chat-template'
@@ -2917,7 +2946,7 @@
       } else if (binding.source === 'chat') {
         const value = resolveEditorChatText(binding) || fallback
         return `${prefix}${value}${suffix}`
-      } else if (['statusTiktok', 'statusYoutube', 'viewerTiktok', 'viewerYoutube'].includes(binding.field)) {
+      } else if (['statusTiktok', 'statusYoutube', 'statusTwitch', 'viewerTiktok', 'viewerYoutube', 'viewerTwitch'].includes(binding.field)) {
         rawValue = getEditorPlatformField(binding.field)
       } else if (binding.field === 'latestChatAuthor') {
         rawValue = editorChatEvents.at(-1)?.author || editorChatNotif.author || liveStats?.latestChatAuthor
@@ -2952,6 +2981,7 @@
         window.ChatFormat.renderText(previewEl, previewText, {
           tags: editorChatTags,
           icons: editorChatIcons,
+          hidePlatformTags: editorHidePlatformTags,
           markup: isRichMarkupAllowed(el),
           baseFontWeight: el.style?.fontWeight,
         })
@@ -3577,6 +3607,9 @@
           textP.style.textAlign = el.style?.textAlign || 'left'
           textP.style.textTransform = el.style?.textTransform || 'none'
           textP.style.letterSpacing = `${el.style?.letterSpacing || 0}px`
+          textP.style.lineHeight = el.style?.lineHeight
+            ? (el.style.lineHeight > 4 ? `${el.style.lineHeight}px` : String(el.style.lineHeight))
+            : ''
           textP.style.justifyContent = el.style?.textAlign === 'center' ? 'center' : (el.style?.textAlign === 'right' ? 'flex-end' : 'flex-start')
           textP.style.whiteSpace = 'pre-wrap'
           textP.style.tabSize = '4'
@@ -3595,6 +3628,7 @@
               displayStyle: el.textBinding.displayStyle || 'tiktok',
               tags: editorChatTags,
               icons: editorChatIcons,
+              hidePlatformTags: editorHidePlatformTags,
               textAlign: el.style?.textAlign || 'left',
               f1Logos: editorF1Logos,
               f1Drivers: f1Data?.driverStandings || [],
@@ -3609,6 +3643,7 @@
             window.ChatFormat.renderText(textP, text, {
               tags: editorChatTags,
               icons: editorChatIcons,
+              hidePlatformTags: editorHidePlatformTags,
               markup: isRichMarkupAllowed(el),
               baseFontWeight: el.style?.fontWeight,
             })
@@ -4244,6 +4279,7 @@
           binding.source === 'chat' && VALID_CHAT_FIELDS.includes(binding.field) ? binding.field : 'stack'
         document.getElementById('prop-chat-lines').value = Math.max(1, Math.min(30, Number(binding.lines) || 5))
         document.getElementById('prop-chat-display-style').value = normalizeChatDisplayStyle(binding.displayStyle)
+        document.getElementById('prop-chat-platform-filter').value = normalizeChatPlatformFilter(binding.platformFilter)
         document.getElementById('prop-chat-f1-preview').value = editorF1PreviewKey || 'auto'
         document.getElementById('prop-chat-ytgaming-preview').value = editorYtGamingPreviewKey || 'auto'
         document.getElementById('prop-chat-template').value = binding.template || ''
@@ -5219,7 +5255,7 @@
               : (binding.field === 'notif' ? '{author}\\n{message}' : '{platformTag} {author}: {message}')
           }
         } else if (newSource === 'platform') {
-          const validFields = ['statusTiktok', 'statusYoutube', 'viewerTiktok', 'viewerYoutube', ...Object.keys(DEPRECATED_PLATFORM_FIELDS)]
+          const validFields = ['statusTiktok', 'statusYoutube', 'statusTwitch', 'viewerTiktok', 'viewerYoutube', 'viewerTwitch', ...Object.keys(DEPRECATED_PLATFORM_FIELDS)]
           if (!validFields.includes(binding.field)) binding.field = 'statusTiktok'
         }
         // Nama grup dibawa antar tipe Control Panel (counter pakai `name`, lainnya `group`)
@@ -5238,6 +5274,7 @@
           document.getElementById('prop-chat-field').value = binding.field
           document.getElementById('prop-chat-lines').value = binding.lines ?? 5
           document.getElementById('prop-chat-display-style').value = normalizeChatDisplayStyle(binding.displayStyle)
+          document.getElementById('prop-chat-platform-filter').value = normalizeChatPlatformFilter(binding.platformFilter)
           document.getElementById('prop-chat-template').value = binding.template || ''
         } else if (newSource === 'platform') {
           syncDeprecatedPlatformFieldOption(binding.field)
@@ -5497,6 +5534,13 @@
         const el = getSelected()
         if (!el) return
         ensureTextBinding(el).displayStyle = normalizeChatDisplayStyle(e.target.value)
+        renderCanvas()
+        updateBindingPreview()
+      })
+      document.getElementById('prop-chat-platform-filter').addEventListener('change', (e) => {
+        const el = getSelected()
+        if (!el) return
+        ensureTextBinding(el).platformFilter = normalizeChatPlatformFilter(e.target.value)
         renderCanvas()
         updateBindingPreview()
       })
@@ -6623,7 +6667,7 @@
         const needsRender = scene.elements.some(el => {
           const b = el.textBinding
           return b?.enabled && (b.source === 'chat' ||
-            ['statusTiktok', 'statusYoutube', 'viewerTiktok', 'viewerYoutube'].includes(b.field))
+            ['statusTiktok', 'statusYoutube', 'statusTwitch', 'viewerTiktok', 'viewerYoutube', 'viewerTwitch'].includes(b.field))
         })
         if (needsRender) { renderCanvas(); updateBindingPreview() }
       }, 1500)
@@ -6651,6 +6695,7 @@
       if (icons && typeof icons === 'object') {
         editorChatIcons.tiktok = String(icons.tiktok || '')
         editorChatIcons.youtube = String(icons.youtube || '')
+        editorChatIcons.twitch = String(icons.twitch || '')
       }
       const nextF1 = {
         f1Logos: data?.f1Logos && typeof data.f1Logos === 'object' ? data.f1Logos : {},
@@ -6674,8 +6719,9 @@
       const statuses = data?.statusV2 || {}
       const tiktok = statuses.tiktok || null
       const youtube = statuses.youtube || null
-      const anyLive = !!(tiktok?.running && tiktok?.isLive) || !!(youtube?.running && youtube?.isLive)
-      const anyEnabled = !!tiktok?.enabled || !!youtube?.enabled
+      const twitch = statuses.twitch || null
+      const anyLive = !!(tiktok?.running && tiktok?.isLive) || !!(youtube?.running && youtube?.isLive) || !!(twitch?.running && twitch?.isLive)
+      const anyEnabled = !!tiktok?.enabled || !!youtube?.enabled || !!twitch?.enabled
       dot.className = `w-2 h-2 rounded-full shrink-0 ${anyLive ? 'bg-emerald-500 animate-pulse' : anyEnabled ? 'bg-amber-500' : 'bg-slate-600'}`
       const statusText = anyLive ? 'Connectors: LIVE (manage in Control Panel)' : anyEnabled ? 'Connectors: Connecting (manage in Control Panel)' : 'Connectors: OFF (manage in Control Panel)'
       dot.title = statusText
@@ -6691,6 +6737,8 @@
         if (tags && typeof tags === 'object') {
           if (tags.tiktokTag) editorChatTags.tiktok = tags.tiktokTag
           if (tags.youtubeTag) editorChatTags.youtube = tags.youtubeTag
+          if (tags.twitchTag) editorChatTags.twitch = tags.twitchTag
+          editorHidePlatformTags = tags.hidePlatformTags === true
         }
         applyChatIcons(data)
         updateEditorConnectorIndicator(data)

@@ -619,7 +619,7 @@
   .archive-status { margin: 8px 0 0; font-size: 12px; color: var(--text-dim); }
 
   /* Platform Connectors panel */
-  .conn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .conn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
   .conn-card {
     background: var(--color-dark-trench, #16181a);
     border: 1px solid var(--border);
@@ -640,7 +640,7 @@
   .conn-state.live { color: #34d399; }
   .conn-state.connecting { color: #f3d28f; }
   .conn-field label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
-  .conn-field input {
+  .conn-field input, .conn-field select {
     width: 100%;
     padding: 8px 10px;
     border-radius: 10px;
@@ -650,6 +650,20 @@
     font-size: 12px;
     font-family: inherit;
     user-select: text;
+  }
+  .conn-mode-badge {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(52, 211, 153, 0.16);
+    color: #34d399;
+    text-transform: uppercase;
+  }
+  .conn-mode-badge.api {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
   }
   .conn-mini-btn {
     padding: 4px 10px;
@@ -755,7 +769,7 @@
         </span>
       </div>
       <div class="panel-body">
-        <p class="conn-meta" style="margin-bottom: 10px;">TikTok &amp; YouTube can run simultaneously. Credentials are saved locally.</p>
+        <p class="conn-meta" style="margin-bottom: 10px;">TikTok, YouTube &amp; Twitch can run simultaneously. Credentials are saved locally.</p>
 
         <div class="conn-grid">
           <!-- TikTok -->
@@ -784,6 +798,7 @@
               <label class="conn-check-label">
                 <input id="connector-youtube-enabled" type="checkbox" />
                 <span>YouTube</span>
+                <span id="connector-youtube-mode-badge" class="conn-mode-badge">INNERTUBE</span>
               </label>
               <span class="conn-status-cluster">
                 <span id="connector-youtube-dot" class="conn-dot" aria-hidden="true"></span>
@@ -792,20 +807,55 @@
               </span>
             </div>
             <div class="conn-field">
-              <label for="connector-yt-api-key">YouTube API Key (Data API v3)</label>
-              <input type="password" id="connector-yt-api-key" placeholder="AIza..." autocomplete="off" />
+              <label for="connector-yt-mode">Mode</label>
+              <select id="connector-yt-mode">
+                <option value="innertube">InnerTube (Anonim • 0 Kuota)</option>
+                <option value="api">Data API v3 (Fallback)</option>
+              </select>
             </div>
             <div class="conn-field">
-              <label for="connector-yt-video-id">Video ID (recommended, saves quota)</label>
-              <input type="text" id="connector-yt-video-id" placeholder="dQw4w9WgXcQ" autocomplete="off" />
+              <label for="connector-yt-target">Target Live (@handle, link live, videoId, or UC...)</label>
+              <input type="text" id="connector-yt-target" placeholder="@channel atau https://youtube.com/live/..." autocomplete="off" />
             </div>
-            <div class="conn-field">
-              <label for="connector-yt-channel-id">Channel ID (fallback if Video ID empty)</label>
-              <input type="text" id="connector-yt-channel-id" placeholder="UCxxxxxxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
-            </div>
+            <details id="connector-yt-api-details" class="archive-details" style="margin-top: 2px;">
+              <summary><span>Data API v3 Fallback (Opsional — tidak wajib)</span></summary>
+              <div class="conn-field" style="margin-bottom: 6px;">
+                <label for="connector-yt-api-key">API Key (opsional)</label>
+                <input type="password" id="connector-yt-api-key" placeholder="AIza... (kosongkan jika pakai InnerTube)" autocomplete="off" />
+              </div>
+              <div class="conn-field" style="margin-bottom: 6px;">
+                <label for="connector-yt-api-poll-sec">Poll Interval API (5–60 detik)</label>
+                <input type="number" id="connector-yt-api-poll-sec" min="5" max="60" step="1" value="7" />
+              </div>
+              <label class="conn-check-label" style="font-size: 11px; font-weight: 600; margin-bottom: 6px;">
+                <input id="connector-yt-auto-fallback" type="checkbox" checked />
+                <span>Auto-fallback ke API v3 hanya jika API Key terisi</span>
+              </label>
+              <p class="conn-meta">Quota used today: <strong id="connector-youtube-quota" style="color: var(--text);">0 units</strong></p>
+            </details>
             <p id="connector-youtube-video-hint" class="conn-hint"></p>
-            <p class="conn-meta">Quota used today: <strong id="connector-youtube-quota" style="color: var(--text);">—</strong></p>
             <p id="connector-youtube-error" class="conn-err hidden"></p>
+          </div>
+
+          <!-- Twitch -->
+          <div class="conn-card">
+            <div class="conn-card-head">
+              <label class="conn-check-label">
+                <input id="connector-twitch-enabled" type="checkbox" />
+                <span>Twitch</span>
+              </label>
+              <span class="conn-status-cluster">
+                <span id="connector-twitch-dot" class="conn-dot" aria-hidden="true"></span>
+                <span id="connector-twitch-state" class="conn-state">OFF</span>
+                <button id="connector-twitch-toggle-btn" type="button" data-enabled="0" class="conn-mini-btn">Start</button>
+              </span>
+            </div>
+            <div class="conn-field">
+              <label for="connector-twitch-channel">Twitch Channel (username atau URL)</label>
+              <input type="text" id="connector-twitch-channel" placeholder="channelname atau twitch.tv/..." autocomplete="off" />
+            </div>
+            <p class="conn-meta">Anonymous IRC (Zero-Auth)</p>
+            <p id="connector-twitch-error" class="conn-err hidden"></p>
           </div>
         </div>
 
@@ -839,6 +889,16 @@
               <input type="text" id="connector-youtube-tag" placeholder="[YT]" />
             </div>
           </div>
+          <div class="conn-notif-grid" style="margin-bottom: 10px;">
+            <div class="conn-field">
+              <label for="connector-twitch-tag">Twitch Tag</label>
+              <input type="text" id="connector-twitch-tag" placeholder="[TW]" />
+            </div>
+          </div>
+          <label class="conn-check-label" style="font-size: 12px; font-weight: 600; margin-bottom: 6px;">
+            <input id="connector-hide-platform-tags" type="checkbox" />
+            <span>Hide platform tags on overlay (Twitch Simulcast safe)</span>
+          </label>
           <label class="conn-check-label" style="font-size: 12px; font-weight: 600;">
             <input id="connector-archive-enabled" type="checkbox" checked />
             <span>Archive chat sessions to <code>chat-archive/</code></span>
@@ -2112,8 +2172,8 @@
       setInterval(loadArchiveSessions, 5000)
     }
 
-    // ─── Platform Connectors (TikTok & YouTube) ────────────────────────────
-    const DEFAULT_CHAT_TAGS = { tiktok: '[TT]', youtube: '[YT]' }
+    // ─── Platform Connectors (TikTok, YouTube & Twitch) ────────────────────
+    const DEFAULT_CHAT_TAGS = { tiktok: '[TT]', youtube: '[YT]', twitch: '[TW]' }
 
     function setConnectorPlatformStatus(platform, status) {
       const dot = document.getElementById(`connector-${platform}-dot`)
@@ -2147,16 +2207,20 @@
 
     function updateYoutubeVideoHint() {
       const hint = document.getElementById('connector-youtube-video-hint')
+      const modeEl = document.getElementById('connector-yt-mode')
+      const details = document.getElementById('connector-yt-api-details')
+      const mode = modeEl?.value === 'api' ? 'api' : 'innertube'
+      if (details && mode === 'api') details.open = true
       if (!hint) return
       const enabled = document.getElementById('connector-youtube-enabled')?.checked
-      const videoId = document.getElementById('connector-yt-video-id')?.value.trim() || ''
-      const channelId = document.getElementById('connector-yt-channel-id')?.value.trim() || ''
+      const target = document.getElementById('connector-yt-target')?.value.trim() || ''
+      const apiKey = document.getElementById('connector-yt-api-key')?.value.trim() || ''
       if (!enabled) {
         hint.textContent = ''
-      } else if (!videoId) {
-        hint.textContent = channelId
-          ? 'Tip: Provide Video ID when known; Channel ID lookup uses more YouTube quota.'
-          : 'Tip: Enter a Video ID (or Channel ID) so the connector can locate live chat.'
+      } else if (!target) {
+        hint.textContent = 'Isi @handle, link YouTube Live, Video ID, atau Channel ID.'
+      } else if (mode === 'api' && !apiKey) {
+        hint.textContent = 'Mode Data API v3 butuh API Key — atau switch ke InnerTube (0 kuota, tanpa API Key).'
       } else {
         hint.textContent = ''
       }
@@ -2166,11 +2230,20 @@
       const statuses = data?.statusV2 || {}
       const tiktok = statuses.tiktok || null
       const youtube = statuses.youtube || null
+      const twitch = statuses.twitch || null
       setConnectorPlatformStatus('tiktok', tiktok)
       setConnectorPlatformStatus('youtube', youtube)
+      setConnectorPlatformStatus('twitch', twitch)
 
-      const anyLive = !!(tiktok?.running && tiktok?.isLive) || !!(youtube?.running && youtube?.isLive)
-      const anyEnabled = !!tiktok?.enabled || !!youtube?.enabled
+      const modeBadge = document.getElementById('connector-youtube-mode-badge')
+      if (modeBadge) {
+        const activeMode = youtube?.activeMode || (document.getElementById('connector-yt-mode')?.value === 'api' ? 'api' : 'innertube')
+        modeBadge.textContent = activeMode === 'api' ? 'API v3' : 'INNERTUBE'
+        modeBadge.classList.toggle('api', activeMode === 'api')
+      }
+
+      const anyLive = !!(tiktok?.running && tiktok?.isLive) || !!(youtube?.running && youtube?.isLive) || !!(twitch?.running && twitch?.isLive)
+      const anyEnabled = !!tiktok?.enabled || !!youtube?.enabled || !!twitch?.enabled
       const dot = document.getElementById('platform-connector-dot')
       const label = document.getElementById('platform-connector-state-label')
       if (dot && label) {
@@ -2187,13 +2260,13 @@
 
       const updatedEl = document.getElementById('connector-status-updated')
       if (updatedEl) {
-        const stamps = [tiktok?.lastSuccessAt, youtube?.lastSuccessAt].filter(Boolean).map(s => new Date(s).getTime())
+        const stamps = [tiktok?.lastSuccessAt, youtube?.lastSuccessAt, twitch?.lastSuccessAt].filter(Boolean).map(s => new Date(s).getTime())
         updatedEl.textContent = stamps.length ? new Date(Math.max(...stamps)).toLocaleTimeString() : '—'
       }
 
       const errorEl = document.getElementById('connector-status-error')
       if (errorEl) {
-        const errors = [tiktok?.lastError, youtube?.lastError].filter(Boolean)
+        const errors = [tiktok?.lastError, youtube?.lastError, twitch?.lastError].filter(Boolean)
         if (errors.length) {
           errorEl.textContent = errors.join(' · ')
           errorEl.classList.remove('hidden')
@@ -2209,24 +2282,35 @@
       document.getElementById('connector-tiktok-enabled').checked = !!cfg.tiktok?.enabled
       document.getElementById('connector-tiktok-username').value = cfg.tiktok?.username || ''
       document.getElementById('connector-youtube-enabled').checked = !!cfg.youtube?.enabled
+      const mode = cfg.youtube?.mode === 'api' ? 'api' : 'innertube'
+      document.getElementById('connector-yt-mode').value = mode
+      document.getElementById('connector-yt-target').value = cfg.youtube?.target || cfg.youtube?.videoId || cfg.youtube?.channelId || ''
       document.getElementById('connector-yt-api-key').value = cfg.youtube?.apiKey || ''
-      document.getElementById('connector-yt-video-id').value = cfg.youtube?.videoId || ''
-      document.getElementById('connector-yt-channel-id').value = cfg.youtube?.channelId || ''
+      document.getElementById('connector-yt-api-poll-sec').value = Math.round((cfg.youtube?.apiPollIntervalMs || 7000) / 1000)
+      document.getElementById('connector-yt-auto-fallback').checked = cfg.youtube?.autoFallbackToApi !== false
+      const details = document.getElementById('connector-yt-api-details')
+      if (details) details.open = mode === 'api'
+      document.getElementById('connector-twitch-enabled').checked = !!cfg.twitch?.enabled
+      document.getElementById('connector-twitch-channel').value = cfg.twitch?.channel || ''
       document.getElementById('connector-poll-interval').value = Math.round((cfg.stats?.pollIntervalMs || 30000) / 1000)
       document.getElementById('connector-notif-display-ms').value = cfg.notif?.displayMs ?? 4000
       document.getElementById('connector-notif-gap-ms').value = cfg.notif?.gapMs ?? 600
       document.getElementById('connector-notif-max-queue').value = cfg.notif?.maxQueue ?? 20
       document.getElementById('connector-tiktok-tag').value = cfg.chatFormat?.tiktokTag || DEFAULT_CHAT_TAGS.tiktok
       document.getElementById('connector-youtube-tag').value = cfg.chatFormat?.youtubeTag || DEFAULT_CHAT_TAGS.youtube
+      document.getElementById('connector-twitch-tag').value = cfg.chatFormat?.twitchTag || DEFAULT_CHAT_TAGS.twitch
+      document.getElementById('connector-hide-platform-tags').checked = cfg.chatFormat?.hidePlatformTags === true
       document.getElementById('connector-archive-enabled').checked = cfg.archive?.enabled !== false
       updateYoutubeVideoHint()
     }
 
     function readConnectorForm() {
       const pollIntervalSec = Math.max(10, Math.min(300, parseInt(document.getElementById('connector-poll-interval').value, 10) || 30))
+      const apiPollSec = Math.max(5, Math.min(60, parseInt(document.getElementById('connector-yt-api-poll-sec').value, 10) || 7))
       const displayMs = Math.max(1500, Math.min(15000, parseInt(document.getElementById('connector-notif-display-ms').value, 10) || 4000))
       const gapMs = Math.max(300, Math.min(15000, parseInt(document.getElementById('connector-notif-gap-ms').value, 10) || 600))
       const maxQueue = Math.max(1, Math.min(500, parseInt(document.getElementById('connector-notif-max-queue').value, 10) || 20))
+      const ytTarget = document.getElementById('connector-yt-target').value.trim()
       return {
         tiktok: {
           enabled: document.getElementById('connector-tiktok-enabled').checked,
@@ -2234,15 +2318,25 @@
         },
         youtube: {
           enabled: document.getElementById('connector-youtube-enabled').checked,
+          mode: document.getElementById('connector-yt-mode').value === 'api' ? 'api' : 'innertube',
+          target: ytTarget,
           apiKey: document.getElementById('connector-yt-api-key').value.trim(),
-          videoId: document.getElementById('connector-yt-video-id').value.trim(),
-          channelId: document.getElementById('connector-yt-channel-id').value.trim(),
+          videoId: /^[a-zA-Z0-9_-]{11}$/.test(ytTarget) ? ytTarget : '',
+          channelId: /^UC[a-zA-Z0-9_-]{22}$/.test(ytTarget) ? ytTarget : '',
+          apiPollIntervalMs: apiPollSec * 1000,
+          autoFallbackToApi: document.getElementById('connector-yt-auto-fallback').checked,
+        },
+        twitch: {
+          enabled: document.getElementById('connector-twitch-enabled').checked,
+          channel: document.getElementById('connector-twitch-channel').value.trim(),
         },
         stats: { pollIntervalMs: pollIntervalSec * 1000 },
         notif: { displayMs, gapMs, maxQueue },
         chatFormat: {
           tiktokTag: document.getElementById('connector-tiktok-tag').value.trim() || DEFAULT_CHAT_TAGS.tiktok,
           youtubeTag: document.getElementById('connector-youtube-tag').value.trim() || DEFAULT_CHAT_TAGS.youtube,
+          twitchTag: document.getElementById('connector-twitch-tag').value.trim() || DEFAULT_CHAT_TAGS.twitch,
+          hidePlatformTags: document.getElementById('connector-hide-platform-tags').checked,
         },
         archive: { enabled: document.getElementById('connector-archive-enabled').checked },
       }
@@ -2272,6 +2366,7 @@
     async function setAllConnectorsEnabled(enabled) {
       document.getElementById('connector-tiktok-enabled').checked = enabled
       document.getElementById('connector-youtube-enabled').checked = enabled
+      document.getElementById('connector-twitch-enabled').checked = enabled
       await savePlatformConnectorConfig()
     }
 
@@ -2309,13 +2404,14 @@
       document.getElementById('connector-stop-all-btn')?.addEventListener('click', async () => {
         try { await setAllConnectorsEnabled(false) } catch (err) { alert(err.message || 'Failed to stop connectors') }
       })
-      for (const platform of ['tiktok', 'youtube']) {
+      for (const platform of ['tiktok', 'youtube', 'twitch']) {
         document.getElementById(`connector-${platform}-toggle-btn`)?.addEventListener('click', async () => {
           try { await toggleSingleConnector(platform) } catch (err) { alert(err.message || `Failed to toggle ${platform} connector`) }
         })
       }
-      document.getElementById('connector-yt-video-id')?.addEventListener('input', updateYoutubeVideoHint)
-      document.getElementById('connector-yt-channel-id')?.addEventListener('input', updateYoutubeVideoHint)
+      document.getElementById('connector-yt-mode')?.addEventListener('change', updateYoutubeVideoHint)
+      document.getElementById('connector-yt-target')?.addEventListener('input', updateYoutubeVideoHint)
+      document.getElementById('connector-yt-api-key')?.addEventListener('input', updateYoutubeVideoHint)
       document.getElementById('connector-youtube-enabled')?.addEventListener('change', updateYoutubeVideoHint)
 
       try {
@@ -2478,7 +2574,7 @@
         const head = document.createElement('div')
         head.className = 'podium-winner-head'
         const nameSpan = document.createElement('span')
-        const tag = w.platform === 'youtube' ? '[YT]' : '[TT]'
+        const tag = w.platform === 'youtube' ? '[YT]' : (w.platform === 'twitch' ? '[TW]' : '[TT]')
         const author = w.author?.startsWith('@') ? w.author : `@${w.author || 'viewer'}`
         nameSpan.textContent = `🏆 ${tag} ${author}`
         const scoreSpan = document.createElement('span')
@@ -2535,7 +2631,7 @@
           const row = document.createElement('div')
           row.className = 'podium-subrow'
           const left = document.createElement('span')
-          const tag = r.platform === 'youtube' ? '[YT]' : '[TT]'
+          const tag = r.platform === 'youtube' ? '[YT]' : (r.platform === 'twitch' ? '[TW]' : '[TT]')
           left.textContent = `${tag} ${r.author} (${r.picks.join('-')})`
           const right = document.createElement('span')
           right.textContent = `${r.score} pts · ${formatPodiumWib(r.ts)}`

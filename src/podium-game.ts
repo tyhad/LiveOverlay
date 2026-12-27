@@ -531,13 +531,12 @@ export function formatPodiumOverlay(
   const index = aliasIndex ?? buildDriverAliasIndex(state.drivers)
   const authorClean = sanitizePodiumText(w.author).trim() || 'viewer'
   const authorDisplay = authorClean.startsWith('@') ? authorClean : `@${authorClean}`
-  const platformMarker = w.platform === 'tiktok' || w.platform === 'youtube' ? `\uE000${w.platform}\uE001 ` : ''
   const highlighted = formatHighlightedChat(w.rawMessage, w.picks, w.statuses, index)
 
   return {
     text: [
       `🏆 PEMENANG TEBAK PODIUM · ${w.score}/10 pts`,
-      `${platformMarker}${authorDisplay} · ${formatWibTime(w.ts)}`,
+      `${authorDisplay} · ${formatWibTime(w.ts)}`,
       `"${highlighted}"`,
       ...(actualLine ? [actualLine] : []),
     ].join('\n'),
@@ -565,6 +564,12 @@ export function createIdlePodiumState(dismissedRaceIds: string[] = []): PodiumGa
 
 function isTuple3(v: unknown): v is [string, string, string] {
   return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'string' && x.length > 0)
+}
+
+function normalizeChatPlatform(raw: unknown): ChatPlatform {
+  if (raw === 'youtube') return 'youtube'
+  if (raw === 'twitch') return 'twitch'
+  return 'tiktok'
 }
 
 export function normalizePodiumState(raw: unknown): PodiumGameState {
@@ -602,7 +607,7 @@ export function normalizePodiumState(raw: unknown): PodiumGameState {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
       const p = entry as Record<string, unknown>
       if (!isTuple3(p.picks)) continue
-      const platform: ChatPlatform = p.platform === 'youtube' ? 'youtube' : 'tiktok'
+      const platform: ChatPlatform = normalizeChatPlatform(p.platform)
       const revisions: PodiumRevision[] = Array.isArray(p.revisions)
         ? p.revisions
             .filter((r): r is PodiumRevision => Boolean(r && typeof r === 'object' && isTuple3((r as PodiumRevision).picks)))
@@ -643,7 +648,7 @@ export function normalizePodiumState(raw: unknown): PodiumGameState {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return null
     const s = item as Record<string, unknown>
     if (!isTuple3(s.picks) || !isTuple3(s.statuses)) return null
-    const platform: ChatPlatform = s.platform === 'youtube' ? 'youtube' : 'tiktok'
+    const platform: ChatPlatform = normalizeChatPlatform(s.platform)
     const revisions: PodiumRevision[] = Array.isArray(s.revisions)
       ? s.revisions
           .filter((r): r is PodiumRevision => Boolean(r && typeof r === 'object' && isTuple3((r as PodiumRevision).picks)))

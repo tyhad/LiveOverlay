@@ -25,7 +25,7 @@ function bootOverlay() {
   w.setInterval = () => 0
   w.setTimeout = () => 0
   const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n')
-  w.eval(inline + '\nwindow.__h={renderScene,renderedElements,applyChatFeed,getElementActiveState,resolveChatText,resolveElementText,computeSceneNeeds,setControl:(v)=>{controlState=v},setChatIcons:(v)=>{chatIcons=v},chatState:()=>({seq:chatFeedSeq,events:chatEvents.slice(),notif:chatNotif,effectiveNotif:getEffectiveNotifState()})}')
+  w.eval(inline + '\nwindow.__h={renderScene,renderedElements,applyChatFeed,getElementActiveState,resolveChatText,resolveElementText,computeSceneNeeds,setControl:(v)=>{controlState=v},setChatIcons:(v)=>{chatIcons=v},setHidePlatformTags:(v)=>{hidePlatformTags=v},chatState:()=>({seq:chatFeedSeq,events:chatEvents.slice(),notif:chatNotif,effectiveNotif:getEffectiveNotifState()})}')
   const h = w.__h
   const api = {
     w,
@@ -803,4 +803,92 @@ test('control.html memuat /chat-format.js dan menampilkan elemen live preview te
   assert.ok(controlHtml.includes('.text-preview'))
   assert.ok(controlHtml.includes('data-text-preview'))
   assert.equal(/https?:\/\/(?:cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)/.test(controlHtml), false)
+})
+
+test('static text merender style.lineHeight (px untuk > 4 dan unitless untuk <= 4)', () => {
+  const o = bootOverlay()
+  o.render(chatScene({
+    style: { text: 'ROW 1\nROW 2', fontSize: 22, lineHeight: 29, color: '#EFF1F4' },
+  }))
+  assert.equal(o.node().firstElementChild.style.lineHeight, '29px')
+
+  o.render(chatScene({
+    style: { text: 'ROW 1\nROW 2', fontSize: 17, lineHeight: 1.45, color: '#EFF1F4' },
+  }))
+  assert.equal(o.node().firstElementChild.style.lineHeight, '1.45')
+
+  o.render(chatScene({
+    style: { text: 'ROW 1\nROW 2', fontSize: 17, color: '#EFF1F4' },
+  }))
+  assert.equal(o.node().firstElementChild.style.lineHeight, '')
+})
+
+test('multi-chat twitch: badge vip, authorColor, inline emote runs tanpa XSS, highlight, hidePlatformTags, platformFilter, dan statusTwitch', () => {
+  const o = bootOverlay()
+  o.feed({
+    seq: 2,
+    modVersion: 0,
+    items: [
+      chatEvent(1, 'tiktok', 'tt_user', 'Halo TikTok'),
+      chatEvent(2, 'twitch', 'tw_vip', 'Mantap Kappa', {
+        authorColor: '#9146ff',
+        badges: [{ type: 'vip', label: 'VIP' }],
+        runs: [
+          { type: 'text', text: 'Mantap ' },
+          { type: 'emote', id: '25', name: 'Kappa', url: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' },
+        ],
+        kind: 'bits',
+        highlight: { label: 'BITS', amountText: '100 Bits', accentColor: '#a855f7' },
+      }),
+    ],
+    notif: {
+      state: 'showing',
+      seq: 2,
+      author: 'tw_vip',
+      authorColor: '#9146ff',
+      message: 'Mantap Kappa',
+      platform: 'twitch',
+      badges: [{ type: 'vip', label: 'VIP' }],
+      showUntil: 2,
+      queueLength: 0,
+    },
+    status: {
+      tiktok: { enabled: false, running: false, isLive: false },
+      youtube: { enabled: false, running: false, isLive: false },
+      twitch: { enabled: true, running: true, isLive: true },
+    },
+  })
+
+  // platformFilter: twitch hanya menampilkan chat Twitch
+  o.render(chatScene({ textBinding: { enabled: true, source: 'chat', field: 'stack', lines: 5, platformFilter: 'twitch' } }))
+  const items = o.node().querySelectorAll('.tt-chat-item')
+  assert.equal(items.length, 1)
+  assert.equal(items[0].querySelector('.tt-chat-platform-tag')?.textContent, '[TW]')
+  assert.equal(items[0].querySelector('.tt-chat-badge--vip')?.textContent, 'VIP')
+  assert.equal(items[0].querySelector('.tt-chat-highlight')?.textContent, 'BITS · 100 Bits')
+  assert.equal(items[0].querySelector('.tt-chat-emote')?.getAttribute('src'), 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0')
+  assert.equal(items[0].querySelector('.tt-chat-author')?.style.color, 'rgb(145, 70, 255)')
+
+  // hidePlatformTags menyembunyikan tag platform (kepatuhan simulcasting Twitch)
+  o.w.__h.setHidePlatformTags(true)
+  o.render(chatScene({ textBinding: { enabled: true, source: 'chat', field: 'stack', lines: 5, platformFilter: 'all' } }))
+  assert.equal(o.node().querySelectorAll('.tt-chat-platform-tag, .tt-chat-platform-icon').length, 0)
+
+  // statusTwitch field binding
+  assert.equal(o.w.__h.resolveElementText({
+    textBinding: { enabled: true, source: 'platform', field: 'statusTwitch' },
+  }), 'LIVE')
+
+  // notif dengan platformFilter youtube harus tetap idle saat notif aktif berasal dari twitch
+  o.render(chatScene({
+    textBinding: { enabled: true, source: 'chat', field: 'notif', platformFilter: 'youtube' },
+    stateBinding: { enabled: true, source: 'chatNotif', fallbackState: 'idle' },
+    stateTargets: { showing: { opacity: 1 }, idle: { opacity: 0, _visible: false } },
+  }))
+  assert.equal(o.rec().currentState, 'idle')
+
+  // Reset buffer via modVersion change / resetRequired drops deleted messages
+  o.feed({ seq: 2, modVersion: 1, resetRequired: true, items: [chatEvent(1, 'tiktok', 'tt_user', 'Halo TikTok')] })
+  assert.equal(o.chat().events.length, 1)
+  assert.equal(o.chat().events[0].platform, 'tiktok')
 })

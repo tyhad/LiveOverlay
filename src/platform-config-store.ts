@@ -3,6 +3,7 @@ import { normalizePlatformConfig, type PlatformConfigV2 } from './platform-confi
 export type PlatformConfigPatch = {
   tiktok?: Partial<PlatformConfigV2['tiktok']>
   youtube?: Partial<PlatformConfigV2['youtube']>
+  twitch?: Partial<PlatformConfigV2['twitch']>
   stats?: Partial<PlatformConfigV2['stats']>
   notif?: Partial<PlatformConfigV2['notif']>
   chatFormat?: Partial<PlatformConfigV2['chatFormat']>
@@ -32,12 +33,19 @@ export async function loadPlatformConfigFile(path: string): Promise<PlatformConf
 
 export async function savePlatformConfigFile(path: string, patch: PlatformConfigPatch): Promise<PlatformConfigV2> {
   const current = await loadPlatformConfigFile(path)
+  const ytPatch = patch.youtube || {}
+  const nextYoutube = { ...current.youtube, ...ytPatch }
+  // Keep target in sync when callers update legacy videoId without explicitly passing target.
+  if (ytPatch.target === undefined && ytPatch.videoId !== undefined && current.youtube.target === current.youtube.videoId) {
+    nextYoutube.target = ytPatch.videoId
+  }
   // Re-normalizing keeps numeric bounds and the notification gap invariant in one place.
   const { config } = normalizePlatformConfig({
     ...current,
     ...patch,
     tiktok: { ...current.tiktok, ...patch.tiktok },
-    youtube: { ...current.youtube, ...patch.youtube },
+    youtube: nextYoutube,
+    twitch: { ...current.twitch, ...patch.twitch },
     stats: { ...current.stats, ...patch.stats },
     notif: { ...current.notif, ...patch.notif },
     chatFormat: { ...current.chatFormat, ...patch.chatFormat },

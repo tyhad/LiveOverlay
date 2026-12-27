@@ -223,6 +223,7 @@ const LEGACY_NOTIF_TEMPLATES: Record<string, string> = {
   '{platformTag} {author}: {message}': '{platformTag} {author}\\n{message}',
 }
 const VALID_NOTIF_DISPLAY_STYLES = new Set(['tiktok', 'f1Radio', 'ytGaming'])
+const VALID_CHAT_PLATFORM_FILTERS = new Set(['all', 'tiktok', 'youtube', 'twitch'])
 
 /**
  * Fase C5 — normalisasi binding chat TANPA membuang data scene lama/baru.
@@ -245,6 +246,9 @@ export function normalizeChatBindings<T>(element: T): T {
     const field = validFields.has(text.field) ? text.field : null
     if (field) {
       const normalized: AnyRecord = { ...text, field }
+      if (text.platformFilter !== undefined) {
+        normalized.platformFilter = VALID_CHAT_PLATFORM_FILTERS.has(text.platformFilter) ? text.platformFilter : 'all'
+      }
       if (field === 'stack' || field === 'topViewers' || field === 'followers') {
         const rawLines = Number(text.lines)
         normalized.lines = Number.isFinite(rawLines) && rawLines > 0

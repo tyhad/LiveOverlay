@@ -177,7 +177,8 @@ describe('podium-game pure engine', () => {
 
     const resolved = resolvePodiumSession(state, { actual: ['ANT', 'VER', 'HAM'] }, 1795968000000, index)
     const overlay = formatPodiumOverlay(resolved.state, index)
-    expect(overlay.text).toContain('\uE000tiktok\uE001 @budi_f1 · ')
+    expect(overlay.text).toContain('@budi_f1 · ')
+    expect(overlay.text).not.toContain('\uE000')
     expect(overlay.text).toContain('"!podium \uE002hit\uE003ANT\uE004 \uE002miss\uE003RUS\uE004 \uE002near\uE003VER\uE004"')
   })
 })
@@ -307,5 +308,21 @@ describe('PodiumStore, PodiumService & /api/podium/* HTTP contract', () => {
     expect(adopted.json.state.raceMeta.sessionName).toBe('Abu Dhabi GP — Race')
 
     service.dispose()
+  })
+
+  test('preserves twitch platform across ingest and state normalization', () => {
+    const index = buildDriverAliasIndex()
+    let state = createIdlePodiumState()
+    state = openPodiumSession(state, { raceId: 'tw-test', source: 'manual' }, 1_000).state
+    state = ingestPodiumChat(state, {
+      platform: 'twitch',
+      author: 'TwitchRacer',
+      message: '!podium VER NOR ANT',
+      ts: 2_000,
+      seq: 1,
+    }, index).state
+    state = resolvePodiumSession(state, { actual: ['VER', 'NOR', 'ANT'], source: 'manual' }, 3_000, index).state
+    expect(state.participants['twitch:twitchracer']?.platform).toBe('twitch')
+    expect(state.winner?.platform).toBe('twitch')
   })
 })

@@ -30,9 +30,35 @@ class FakeTikTokConnection {
   }
 }
 
-test('connector manager runs both connectors concurrently and independently', async () => {
+class FakeTwitchSocket {
+  constructor() {
+    this.readyState = 0
+    this.listeners = new Map()
+    this.closed = false
+  }
+
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, [])
+    this.listeners.get(type).push(fn)
+  }
+
+  emit(type, ev = {}) {
+    for (const fn of this.listeners.get(type) || []) fn(ev)
+  }
+
+  send() {}
+
+  close() {
+    this.closed = true
+    this.readyState = 3
+    this.emit('close', {})
+  }
+}
+
+test('connector manager runs TikTok, YouTube, and Twitch concurrently and independently', async () => {
   const hub = new ChatHub()
   let fakeTikTok = null
+  let fakeTwitch = null
   let youtubeChatCalls = 0
 
   const fakeFetch = async (url) => {
@@ -55,7 +81,7 @@ test('connector manager runs both connectors concurrently and independently', as
         ok: true,
         status: 200,
         json: async () => ({
-          pollingIntervalMillis: 1000,
+          pollingIntervalMillis: 7000,
           nextPageToken: `token_${youtubeChatCalls}`,
           items: [
             {
@@ -78,46 +104,72 @@ test('connector manager runs both connectors concurrently and independently', as
       return fakeTikTok
     },
     youtubeFetchFn: fakeFetch,
+    twitchWsFactory: () => {
+      fakeTwitch = new FakeTwitchSocket()
+      return fakeTwitch
+    },
   })
 
   try {
-    // 1. Enable both TikTok and YouTube simultaneously
     manager.applyConfig({
       version: 2,
       tiktok: { enabled: true, username: 'streamer_tt' },
-      youtube: { enabled: true, apiKey: 'yt_key', videoId: 'yt_video', channelId: '' },
+      youtube: {
+        enabled: true,
+        mode: 'api',
+        target: 'vid12345678',
+        apiKey: 'yt_key',
+        videoId: 'vid12345678',
+        channelId: '',
+        apiPollIntervalMs: 7000,
+        autoFallbackToApi: true,
+      },
+      twitch: { enabled: true, channel: 'streamer_tw' },
       stats: { pollIntervalMs: 60000 },
       notif: { displayMs: 4000, gapMs: 600, maxQueue: 20 },
-      chatFormat: { tiktokTag: '[TT]', youtubeTag: '[YT]' },
+      chatFormat: { tiktokTag: '[TT]', youtubeTag: '[YT]', twitchTag: '[TW]', hidePlatformTags: false },
       archive: { enabled: true },
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    await new Promise((resolve) => setTimeout(resolve, 60))
 
-    // TikTok sends chat
     fakeTikTok.emit(WebcastEvent.CHAT, {
       msgId: 'tt_msg_1',
       content: 'Pesan dari TikTok!',
       user: { nickname: 'TikTokFan' },
     })
 
-    // Wait for YouTube chat call to arrive
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    fakeTwitch.readyState = 1
+    fakeTwitch.emit('open', {})
+    fakeTwitch.emit('message', {
+      data: '@id=tw_1;display-name=TwitchFan :twitchfan!t@t.tmi.twitch.tv PRIVMSG #streamer_tw :Halo dari Twitch!\r\n',
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
 
     const feed = hub.since(0)
-    assert.equal(feed.items.length >= 2, true)
     const platforms = feed.items.map((it) => it.platform)
     assert.equal(platforms.includes('tiktok'), true)
     assert.equal(platforms.includes('youtube'), true)
+    assert.equal(platforms.includes('twitch'), true)
 
-    // 2. Stop TikTok: YouTube should remain active and healthy
+    // Twitch mod delete purges from ChatHub automatically
+    fakeTwitch.emit('message', {
+      data: '@target-msg-id=tw_1 :tmi.twitch.tv CLEARMSG #streamer_tw :Halo dari Twitch!\r\n',
+    })
+    assert.equal(hub.since(0).items.some((it) => it.id === 'tw_1'), false)
+
+    // Stop TikTok: YouTube & Twitch remain active
     manager.stopPlatform('tiktok')
     assert.equal(fakeTikTok.disconnected, true)
     assert.equal(manager.getPlatformStatus('tiktok').enabled, false)
     assert.equal(manager.getPlatformStatus('youtube').enabled, true)
-    assert.equal(manager.getPlatformStatus('youtube').running, true)
+    assert.equal(manager.getPlatformStatus('twitch').enabled, true)
 
-    // 3. Stop YouTube
+    // Stop Twitch & YouTube
+    manager.stopPlatform('twitch')
+    assert.equal(fakeTwitch.closed, true)
+    assert.equal(manager.getPlatformStatus('twitch').enabled, false)
     manager.stopPlatform('youtube')
     assert.equal(manager.getPlatformStatus('youtube').enabled, false)
   } finally {

@@ -335,6 +335,7 @@ function sanitizePlatformPatch(args: Record<string, unknown>): PlatformConfigPat
     delete yt.hasApiKey
     patch.youtube = yt
   }
+  if (args.twitch && typeof args.twitch === 'object') patch.twitch = { ...(args.twitch as any) }
   if (args.stats && typeof args.stats === 'object') patch.stats = { ...(args.stats as any) }
   if (args.notif && typeof args.notif === 'object') patch.notif = { ...(args.notif as any) }
   if (args.chatFormat && typeof args.chatFormat === 'object') patch.chatFormat = { ...(args.chatFormat as any) }
@@ -758,17 +759,38 @@ const TOOL_DEFINITIONS: ToolDef[] = [
   // 6. Chat, Connectors & Archive
   {
     name: 'platform_connector',
-    description: 'Read status/config of TikTok & YouTube connectors (with YouTube API key redacted) or apply partial config updates (enable/disable, username/videoId/channelId, notif displayMs/gapMs/maxQueue, chatFormat tags, archive toggle).',
+    description: 'Read status/config of TikTok, YouTube (InnerTube anonymous default + optional Data API v3 fallback), & Twitch (anonymous IRC) connectors (with YouTube API key redacted) or apply partial config updates.',
     inputSchema: {
       type: 'object',
       required: ['action'],
       properties: {
         action: { type: 'string', enum: ['get', 'configure'] },
         tiktok: { type: 'object', properties: { enabled: { type: 'boolean' }, username: { type: 'string' } } },
-        youtube: { type: 'object', properties: { enabled: { type: 'boolean' }, apiKey: { type: 'string' }, videoId: { type: 'string' }, channelId: { type: 'string' } } },
+        youtube: {
+          type: 'object',
+          properties: {
+            enabled: { type: 'boolean' },
+            mode: { type: 'string', enum: ['innertube', 'api'] },
+            target: { type: 'string' },
+            apiKey: { type: 'string' },
+            videoId: { type: 'string' },
+            channelId: { type: 'string' },
+            apiPollIntervalMs: { type: 'number' },
+            autoFallbackToApi: { type: 'boolean' },
+          },
+        },
+        twitch: { type: 'object', properties: { enabled: { type: 'boolean' }, channel: { type: 'string' } } },
         stats: { type: 'object', properties: { pollIntervalMs: { type: 'number' } } },
         notif: { type: 'object', properties: { displayMs: { type: 'number' }, gapMs: { type: 'number' }, maxQueue: { type: 'number' } } },
-        chatFormat: { type: 'object', properties: { tiktokTag: { type: 'string' }, youtubeTag: { type: 'string' } } },
+        chatFormat: {
+          type: 'object',
+          properties: {
+            tiktokTag: { type: 'string' },
+            youtubeTag: { type: 'string' },
+            twitchTag: { type: 'string' },
+            hidePlatformTags: { type: 'boolean' },
+          },
+        },
         archive: { type: 'object', properties: { enabled: { type: 'boolean' } } },
       },
     },
@@ -780,11 +802,15 @@ const TOOL_DEFINITIONS: ToolDef[] = [
       type: 'object',
       properties: {
         kind: { type: 'string', enum: ['chat', 'follower', 'join', 'topViewers'], description: 'Event kind (default "chat").' },
-        platform: { type: 'string', enum: ['tiktok', 'youtube'], description: 'Platform (default "tiktok").' },
+        eventKind: { type: 'string', enum: ['chat', 'superchat', 'sticker', 'membership', 'gift', 'bits', 'raid', 'announcement'] },
+        platform: { type: 'string', enum: ['tiktok', 'youtube', 'twitch'], description: 'Platform (default "tiktok").' },
         author: { type: 'string' },
+        authorColor: { type: 'string' },
         message: { type: 'string', description: 'Message text (required when kind="chat"). Supports F1 commands like "!12 keren anto" or "!ferrari gas!".' },
         avatar: { type: 'string' },
-        badges: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, label: { type: 'string' } } } },
+        badges: { type: 'array', items: { type: 'object', properties: { type: { type: 'string' }, label: { type: 'string' }, iconUrl: { type: 'string' } } } },
+        runs: { type: 'array', items: { type: 'object' } },
+        highlight: { type: 'object' },
         topViewers: { type: 'array', items: { type: 'object' } },
       },
     },
@@ -1596,11 +1622,15 @@ async function handleToolCall(name: string, rawArgs: unknown): Promise<unknown> 
     case 'chat_inject_test': {
       const payload: Record<string, unknown> = {}
       if (args.kind) payload.kind = String(args.kind)
+      if (args.eventKind) payload.eventKind = String(args.eventKind)
       if (args.platform) payload.platform = String(args.platform)
       if (args.author !== undefined) payload.author = String(args.author)
+      if (args.authorColor !== undefined) payload.authorColor = String(args.authorColor)
       if (args.message !== undefined) payload.message = String(args.message)
       if (args.avatar !== undefined) payload.avatar = String(args.avatar)
       if (Array.isArray(args.badges)) payload.badges = args.badges
+      if (Array.isArray(args.runs)) payload.runs = args.runs
+      if (args.highlight && typeof args.highlight === 'object') payload.highlight = args.highlight
       if (Array.isArray(args.topViewers)) payload.topViewers = args.topViewers
       return await apiFetch('POST', '/api/chat/dev-inject', { json: payload })
     }

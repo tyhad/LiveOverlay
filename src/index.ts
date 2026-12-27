@@ -9,7 +9,15 @@ import { ControlStateStore, validateControlKey, validateControlName, validatePan
 import { migrateLegacyElement, normalizeChatBindings } from './scene-migration'
 import { ChatHub } from './chat-hub'
 import { NotifQueue } from './notif-queue'
-import type { PlatformStatus, ChatEvent } from './chat-types'
+import type {
+  ChatBadge,
+  ChatEvent,
+  ChatEventKind,
+  ChatHighlight,
+  ChatMessageRun,
+  ChatPlatform,
+  PlatformStatus,
+} from './chat-types'
 import { loadPlatformConfigFile, savePlatformConfigFile } from './platform-config-store'
 import type { PlatformConfigV2 } from './platform-config'
 import { ChatArchiveManager } from './chat-archive'
@@ -59,7 +67,7 @@ const F1_LOGO_TEAM_IDS = [
  *  Kalau tidak ada, `{platformTag}` tetap memakai teks tag dari config. */
 async function discoverChatIcons(): Promise<Record<string, string>> {
   const icons: Record<string, string> = {}
-  for (const platform of ['tiktok', 'youtube']) {
+  for (const platform of ['tiktok', 'youtube', 'twitch']) {
     for (const ext of CHAT_ICON_EXTENSIONS) {
       const filename = `${platform}.${ext}`
       if (await Bun.file(`${CHAT_ICON_DIRECTORY}/${filename}`).exists()) {
@@ -160,8 +168,58 @@ function getF1RadioKeywords(): F1RadioKeywordsConfig {
   }
 }
 
-const chatNotifQueue = new NotifQueue()
-const joinNotifQueue = new NotifQueue()
+interface WsChatClient {
+  send(data: string): unknown
+}
+
+const wsChatClients = new Set<WsChatClient>()
+const VALID_CHAT_EVENT_KINDS = new Set<ChatEventKind>([
+  'chat', 'superchat', 'sticker', 'membership', 'gift', 'bits', 'raid', 'announcement',
+])
+
+let connectorManagerRef: ConnectorManager | null = null
+
+function getAllPlatformStatuses(): Record<ChatPlatform, PlatformStatus> {
+  if (connectorManagerRef) return connectorManagerRef.getStatus()
+  const empty = (): PlatformStatus => ({ enabled: false, running: false, isLive: false, lastError: null, lastSuccessAt: null })
+  return { tiktok: empty(), youtube: empty(), twitch: empty() }
+}
+
+function buildChatFeedPayload(since = 0, limit = 200, modVersion?: number) {
+  return {
+    ...chatHub.since(since, limit, modVersion),
+    notif: chatNotifQueue.getSnapshot(),
+    status: getAllPlatformStatuses(),
+  }
+}
+
+function broadcastChatPayload(payload: Record<string, unknown>): void {
+  if (wsChatClients.size === 0) return
+  const encoded = JSON.stringify(payload)
+  for (const client of wsChatClients) {
+    try {
+      client.send(encoded)
+    } catch {
+      wsChatClients.delete(client)
+    }
+  }
+}
+
+function broadcastNotifSnapshot(): void {
+  if (wsChatClients.size === 0) return
+  broadcastChatPayload({
+    type: 'update',
+    seq: chatHub.latest?.seq ?? 0,
+    modVersion: chatHub.getModerationVersion(),
+    items: [],
+    notif: chatNotifQueue.getSnapshot(),
+    joinNotif: joinNotifQueue.getSnapshot(),
+    status: getAllPlatformStatuses(),
+  })
+}
+
+const chatNotifQueue = new NotifQueue({ onChange: broadcastNotifSnapshot })
+const joinNotifQueue = new NotifQueue({ onChange: broadcastNotifSnapshot })
 const chatArchive = new ChatArchiveManager()
 // Di-set dari config v2 sebelum connector mulai. Saat false, chat tetap tampil
 // di overlay tetapi tidak ditulis ke chat-archive/.
@@ -173,9 +231,35 @@ const chatHub = new ChatHub({
     if (chatArchiveEnabled) chatArchive.appendChat(event)
     try { podiumService.ingestChat(event) } catch { }
   },
+  onChange: (reason, payload) => {
+    if (wsChatClients.size === 0) return
+    if (reason === 'delete') {
+      broadcastChatPayload({
+        type: 'snapshot',
+        ...buildChatFeedPayload(0, 200),
+        resetRequired: true,
+      })
+      return
+    }
+    if (reason === 'chat' && payload?.event) {
+      broadcastChatPayload({
+        type: 'update',
+        seq: payload.event.seq,
+        modVersion: chatHub.getModerationVersion(),
+        items: [payload.event],
+        notif: chatNotifQueue.getSnapshot(),
+        status: getAllPlatformStatuses(),
+      })
+      return
+    }
+    broadcastChatPayload({
+      type: 'update',
+      ...buildChatFeedPayload(chatHub.latest?.seq ?? 0, 1),
+    })
+  },
 })
 
-type PlatformType = 'tiktok' | 'youtube'
+type PlatformType = ChatPlatform
 
 interface ChatMessage {
   id: string
@@ -933,12 +1017,16 @@ const connectorManager = new ConnectorManager({
     await saveLiveStats(stats)
     // Satu file arsip per stream: tutup sesi begitu semua platform berhenti live,
     // supaya stream berikutnya tidak menumpang startedAt stream sebelumnya.
-    const anyLive = currentPlatformStatus('tiktok').isLive || currentPlatformStatus('youtube').isLive
+    const anyLive = currentPlatformStatus('tiktok').isLive ||
+      currentPlatformStatus('youtube').isLive ||
+      currentPlatformStatus('twitch').isLive
     if (stats.isLive === false && !anyLive && chatArchive.getActiveSessionId()) {
       await chatArchive.endSession()
     }
+    broadcastNotifSnapshot()
   },
 })
+connectorManagerRef = connectorManager
 
 function currentPlatformStatus(platform: PlatformType): PlatformStatus {
   return connectorManager.getPlatformStatus(platform)
@@ -947,7 +1035,7 @@ function currentPlatformStatus(platform: PlatformType): PlatformStatus {
 function schedulePlatformConnectors(config: PlatformConfigV2): void {
   chatNotifQueue.configure(config.notif)
   joinNotifQueue.configure(config.notif)
-  const anyEnabled = config.tiktok.enabled || config.youtube.enabled
+  const anyEnabled = config.tiktok.enabled || config.youtube.enabled || config.twitch.enabled
   chatArchiveEnabled = Boolean(config.archive.enabled)
   // D4: sesi arsip hidup selama minimal satu connector aktif dan arsip tidak
   // dimatikan lewat toggle editor. Stop Semua / archive off menutup sesi aktif
@@ -960,6 +1048,7 @@ function schedulePlatformConnectors(config: PlatformConfigV2): void {
     void chatArchive.startSession().catch((err) => logError('chat-archive.startSession', err))
   }
   connectorManager.applyConfig(config)
+  broadcastNotifSnapshot()
 }
 
 installProcessErrorHandlers(async () => {
@@ -1011,9 +1100,27 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
     message: 'LiveOverlay Studio Backend Ready',
   }))
   .get('/api/chat/feed', ({ query }) => {
-    return { ...chatHub.since(Number(query.since), Number(query.limit)), notif: chatNotifQueue.getSnapshot(), status: { tiktok: currentPlatformStatus('tiktok'), youtube: currentPlatformStatus('youtube') } }
+    const modVer = query.modVer !== undefined ? Number(query.modVer) : undefined
+    return buildChatFeedPayload(Number(query.since), Number(query.limit), modVer)
   })
-  .get('/api/chat/status', () => ({ tiktok: currentPlatformStatus('tiktok'), youtube: currentPlatformStatus('youtube') }))
+  .get('/api/chat/status', () => getAllPlatformStatuses())
+  .ws('/ws/chat', {
+    open(ws) {
+      wsChatClients.add(ws)
+      ws.send(JSON.stringify({
+        type: 'snapshot',
+        ...buildChatFeedPayload(0, 200),
+      }))
+    },
+    close(ws) {
+      wsChatClients.delete(ws)
+    },
+    message(ws, raw) {
+      if (raw === 'ping' || (raw && typeof raw === 'object' && (raw as any).type === 'ping')) {
+        try { ws.send(JSON.stringify({ type: 'pong', ts: Date.now() })) } catch {}
+      }
+    },
+  })
   // Review chat notification dari Control Panel: snapshot saja, tanpa item feed.
   .get('/api/chat/notif', () => chatNotifQueue.getSnapshot())
   .post(
@@ -1045,13 +1152,29 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       }
 
       const kind = body.kind || 'chat'
-      const platform = body.platform === 'youtube' ? 'youtube' : 'tiktok'
+      const platform: ChatPlatform = body.platform === 'youtube'
+        ? 'youtube'
+        : (body.platform === 'twitch' ? 'twitch' : 'tiktok')
       const author = String(body.author || 'tester').trim() || 'tester'
+      const authorColor = typeof body.authorColor === 'string' && body.authorColor.trim() ? body.authorColor.trim() : undefined
       const avatar = typeof body.avatar === 'string' ? body.avatar : undefined
       const badges = Array.isArray(body.badges)
         ? body.badges
           .filter((b: any) => b && typeof b.type === 'string' && typeof b.label === 'string')
-          .map((b: any) => ({ type: b.type, label: String(b.label) }))
+          .map((b: any) => ({
+            type: b.type as ChatBadge['type'],
+            label: String(b.label),
+            ...(typeof b.iconUrl === 'string' && b.iconUrl.trim() ? { iconUrl: b.iconUrl.trim() } : {}),
+          }))
+        : undefined
+      const runs = Array.isArray(body.runs)
+        ? body.runs.filter((r: any) => r && (r.type === 'text' || r.type === 'emote')) as ChatMessageRun[]
+        : undefined
+      const eventKind = typeof body.eventKind === 'string' && VALID_CHAT_EVENT_KINDS.has(body.eventKind as ChatEventKind)
+        ? (body.eventKind as ChatEventKind)
+        : undefined
+      const highlight = body.highlight && typeof body.highlight === 'object' && typeof (body.highlight as any).label === 'string'
+        ? (body.highlight as ChatHighlight)
         : undefined
 
       if (kind === 'topViewers') {
@@ -1060,11 +1183,11 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
         return { success: true, topViewers: chatHub.since().topViewers }
       }
       if (kind === 'follower') {
-        const event = chatHub.pushFollower({ id: `dev-f-${Date.now()}-${crypto.randomUUID()}`, platform: 'tiktok', author, avatar, badges })
+        const event = chatHub.pushFollower({ id: `dev-f-${Date.now()}-${crypto.randomUUID()}`, platform, author, avatar, badges })
         return { success: true, event }
       }
       if (kind === 'join') {
-        const event = chatHub.pushJoin({ id: `dev-j-${Date.now()}-${crypto.randomUUID()}`, platform: 'tiktok', author, avatar, badges })
+        const event = chatHub.pushJoin({ id: `dev-j-${Date.now()}-${crypto.randomUUID()}`, platform, author, avatar, badges })
         return { success: true, event, joinNotif: joinNotifQueue.getSnapshot() }
       }
 
@@ -1078,20 +1201,28 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
         id: `dev-${Date.now()}-${crypto.randomUUID()}`,
         platform,
         author,
+        ...(authorColor ? { authorColor } : {}),
         message,
         avatar,
         badges,
+        ...(runs && runs.length > 0 ? { runs } : {}),
+        ...(eventKind ? { kind: eventKind } : {}),
+        ...(highlight ? { highlight } : {}),
       })
       return { success: true, event, notif: chatNotifQueue.getSnapshot() }
     },
     {
       body: t.Object({
         kind: t.Optional(t.String()),
+        eventKind: t.Optional(t.String()),
         platform: t.Optional(t.String()),
         author: t.Optional(t.String()),
+        authorColor: t.Optional(t.String()),
         message: t.Optional(t.String()),
         avatar: t.Optional(t.String()),
-        badges: t.Optional(t.Array(t.Object({ type: t.String(), label: t.String() }))),
+        badges: t.Optional(t.Array(t.Object({ type: t.String(), label: t.String(), iconUrl: t.Optional(t.String()) }))),
+        runs: t.Optional(t.Array(t.Any())),
+        highlight: t.Optional(t.Any()),
         topViewers: t.Optional(t.Array(t.Any())),
       }),
     }
@@ -1200,7 +1331,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       chatIcons: await discoverChatIcons(),
       f1Logos: await discoverF1Logos(),
       f1RadioKeywords: getF1RadioKeywords(),
-      statusV2: { tiktok: currentPlatformStatus('tiktok'), youtube: currentPlatformStatus('youtube') },
+      statusV2: getAllPlatformStatuses(),
     }
   })
   .post(
@@ -1220,6 +1351,7 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       body: t.Object({
         tiktok: t.Optional(t.Any()),
         youtube: t.Optional(t.Any()),
+        twitch: t.Optional(t.Any()),
         stats: t.Optional(t.Any()),
         notif: t.Optional(t.Any()),
         chatFormat: t.Optional(t.Any()),
@@ -1771,6 +1903,7 @@ let lastHeartbeatChatSeq = 0
 const heartbeatTimer = setInterval(() => {
   const tt = currentPlatformStatus('tiktok')
   const yt = currentPlatformStatus('youtube')
+  const tw = currentPlatformStatus('twitch')
   const feed = chatHub.since(0, 1)
   const chatSeq = feed.seq
   const chatDelta5m = Math.max(0, chatSeq - lastHeartbeatChatSeq)
@@ -1779,7 +1912,9 @@ const heartbeatTimer = setInterval(() => {
     uptimeSec: Math.round(process.uptime()),
     rssMb: Math.round(process.memoryUsage().rss / 1_048_576),
     tiktok: { enabled: tt.enabled, running: tt.running, isLive: tt.isLive },
-    youtube: { enabled: yt.enabled, running: yt.running, isLive: yt.isLive },
+    youtube: { enabled: yt.enabled, running: yt.running, isLive: yt.isLive, activeMode: yt.activeMode },
+    twitch: { enabled: tw.enabled, running: tw.running, isLive: tw.isLive },
+    wsClients: wsChatClients.size,
     chatSeq,
     chatDelta5m,
     notifQueueLen: chatNotifQueue.getSnapshot().queueLength,

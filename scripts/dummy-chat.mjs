@@ -172,6 +172,36 @@ const DUMMY_GAMING_CHATS = [
     badges: [{ type: 'owner', label: 'HOST' }],
   },
   {
+    label: 'Twitch — VIP + Emote + Author Color',
+    platform: 'twitch',
+    author: 'PaddockVIP',
+    authorColor: '#9146ff',
+    message: 'Gaspol lap terakhir Kappa',
+    badges: [{ type: 'vip', label: 'VIP' }, { type: 'sub', label: 'SUB' }],
+    runs: [
+      { type: 'text', text: 'Gaspol lap terakhir ' },
+      { type: 'emote', id: '25', name: 'Kappa', url: 'https://static-cdn.jtvnw.net/emoticons/v2/25/default/dark/2.0' },
+    ],
+  },
+  {
+    label: 'Twitch — Bits Cheer',
+    platform: 'twitch',
+    author: 'TifosiTwitch',
+    authorColor: '#ff6b6b',
+    message: 'Cheer100 Semangat watchalong!',
+    badges: [{ type: 'gifter', label: 'BITS 100' }],
+    eventKind: 'bits',
+    highlight: { label: 'BITS', amountText: '100 Bits', accentColor: '#a855f7' },
+  },
+  {
+    label: 'YouTube — Super Chat',
+    platform: 'youtube',
+    author: 'SultanF1',
+    message: 'Titip salam buat fans Ferrari di Indonesia!',
+    eventKind: 'superchat',
+    highlight: { label: 'SUPER CHAT', amountText: 'Rp 50.000', accentColor: '#ffb300' },
+  },
+  {
     label: 'YouTube Gaming — Uji chat panjang (auto-clamp "...")',
     platform: 'youtube',
     author: '@paddock_fan',
@@ -206,8 +236,12 @@ async function sendChat(item) {
       platform: item.platform || 'tiktok',
       author: item.author,
       message: item.message,
+      ...(item.authorColor ? { authorColor: item.authorColor } : {}),
       ...(item.avatar ? { avatar: item.avatar } : {}),
       ...(item.badges ? { badges: item.badges } : {}),
+      ...(item.runs ? { runs: item.runs } : {}),
+      ...(item.eventKind ? { eventKind: item.eventKind } : {}),
+      ...(item.highlight ? { highlight: item.highlight } : {}),
     }),
   })
   const data = await res.json().catch(() => null)
@@ -238,8 +272,9 @@ Pemakaian:
 
   // Mode 1 chat custom instan
   if (opts.message) {
+    const platform = opts.platform === 'youtube' ? 'youtube' : (opts.platform === 'twitch' ? 'twitch' : 'tiktok')
     const item = {
-      platform: opts.platform === 'youtube' ? 'youtube' : 'tiktok',
+      platform,
       author: opts.author || 'ViewerTest',
       message: opts.message,
       avatar: opts.avatar || undefined,

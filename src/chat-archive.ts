@@ -387,7 +387,7 @@ export class ChatArchiveManager {
     const formatMessage = (c: ChatEvent, isVtt = false) => {
       let tag = ''
       if (useTags) {
-        tag = c.platform === 'tiktok' ? '[TT] ' : c.platform === 'youtube' ? '[YT] ' : ''
+        tag = c.platform === 'tiktok' ? '[TT] ' : c.platform === 'youtube' ? '[YT] ' : c.platform === 'twitch' ? '[TW] ' : ''
       }
       let msg = c.message.replace(/[\r\n]+/g, ' ')
       if (isVtt) {

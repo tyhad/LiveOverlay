@@ -370,6 +370,20 @@
     background: transparent; color: var(--text-dim); font-weight: 700; font-size: 12px; cursor: pointer;
   }
   .text-status { margin-top: 6px; font-size: 10px; color: var(--text-dim); }
+  .text-preview {
+    margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--color-dark-trench, #16181a);
+    color: var(--text); font-size: 13px; line-height: 1.45;
+    min-height: 36px; word-break: break-word; user-select: text;
+  }
+  .text-preview.is-empty { color: var(--text-dim); opacity: 0.65; font-style: italic; font-size: 11px; }
+  .text-markup-hint {
+    margin-top: 5px; font-size: 10px; color: var(--text-dim); line-height: 1.4;
+  }
+  .text-markup-hint code {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 4px; padding: 0 3px; font-size: 9.5px; color: var(--text);
+  }
   .timer-mode-row {
     display: flex;
     gap: 8px;
@@ -1002,6 +1016,7 @@
   </main>
 
   <script src="/text-binding.js"></script>
+  <script src="/chat-format.js"></script>
   <script>
     const { computeTimerDisplayMs, formatTimerMs } = window.TextBinding
     const nativeFetch = window.fetch.bind(window)
@@ -1396,6 +1411,23 @@
     // re-render poll 1 detik tidak menimpa ketikan; baru dikirim ke server saat Kirim.
     const textDrafts = {}
 
+    function updateTextPreview(name, value) {
+      const el = document.querySelector(`[data-text-preview][data-name="${CSS.escape(name)}"]`)
+      if (!el) return
+      const text = String(value ?? '')
+      if (!text) {
+        el.textContent = 'Preview kosong'
+        el.classList.add('is-empty')
+        return
+      }
+      el.classList.remove('is-empty')
+      if (window.ChatFormat?.renderText) {
+        window.ChatFormat.renderText(el, text, { markup: true })
+      } else {
+        el.textContent = text
+      }
+    }
+
     function renderTextSection(name) {
       const key = controlKey('text', name)
       const serverValue = controlState.texts?.[name]?.value ?? ''
@@ -1413,6 +1445,10 @@
             ${renderControlTools('text', name)}
             <textarea id="text-input-${esc(name)}" class="text-input" data-text-input data-name="${esc(name)}" rows="3"
               placeholder="Tulis teks… (Enter = baris baru, Ctrl+Enter = kirim)">${esc(draft)}</textarea>
+            <div class="text-preview ${draft ? '' : 'is-empty'}" data-text-preview data-name="${esc(name)}"></div>
+            <div class="text-markup-hint">
+              Format: <code>[#FFD23F]warna[/]</code> · <code>[b]bold[/b]</code> · <code>[i]italic[/i]</code> · <code>[u]garis[/u]</code> · <code>[s]coret[/s]</code> · <code>[bg=#E10600]pill[/bg]</code>
+            </div>
             <div class="text-actions">
               <button class="text-send ${dirty ? 'dirty' : ''}" data-text-send data-name="${esc(name)}">Kirim ke overlay</button>
               <button class="text-clear" data-text-clear data-name="${esc(name)}">Kosongkan</button>
@@ -1432,6 +1468,7 @@
       const ta = e.target
       if (ta.matches && ta.matches('[data-text-input]')) {
         textDrafts[ta.dataset.name] = ta.value
+        updateTextPreview(ta.dataset.name, ta.value)
         const btn = document.querySelector(`[data-text-send][data-name="${CSS.escape(ta.dataset.name)}"]`)
         if (btn) btn.classList.add('dirty')
       }
@@ -1579,6 +1616,10 @@
 
         if (anyReplaced) {
           updateTimerDisplays()
+          textGroups.forEach(name => {
+            const val = Object.prototype.hasOwnProperty.call(textDrafts, name) ? textDrafts[name] : (controlState.texts?.[name]?.value ?? '')
+            updateTextPreview(name, val)
+          })
           Object.entries(saved).forEach(([id, val]) => {
             const inp = document.getElementById(id)
             if (!inp || inp.type === 'checkbox') return

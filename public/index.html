@@ -2932,6 +2932,14 @@
       return `${prefix}${finalValue}${suffix}`
     }
 
+    function isRichMarkupAllowed(el) {
+      const b = el?.textBinding
+      if (!b?.enabled) return true
+      if (b.source === 'chat') return false
+      if (b.source === 'platform' && (b.field === 'latestChatAuthor' || b.field === 'latestChatMessage')) return false
+      return true
+    }
+
     function updateBindingPreview() {
       const previewEl = document.getElementById('prop-text-binding-preview')
       const statusEl = document.getElementById('prop-text-binding-status')
@@ -2940,8 +2948,16 @@
 
       const binding = ensureTextBinding(el)
       const previewText = resolveElementText(el) || '-'
-      if (window.ChatFormat?.renderText) window.ChatFormat.renderText(previewEl, previewText, { tags: editorChatTags, icons: editorChatIcons })
-      else previewEl.textContent = previewText
+      if (window.ChatFormat?.renderText) {
+        window.ChatFormat.renderText(previewEl, previewText, {
+          tags: editorChatTags,
+          icons: editorChatIcons,
+          markup: isRichMarkupAllowed(el),
+          baseFontWeight: el.style?.fontWeight,
+        })
+      } else {
+        previewEl.textContent = previewText
+      }
       statusEl.textContent = formatBindingStatus(binding)
       updateBindingControls()
     }
@@ -3590,7 +3606,12 @@
               animate: false,
             })
           } else if (window.ChatFormat?.renderText) {
-            window.ChatFormat.renderText(textP, text, { tags: editorChatTags, icons: editorChatIcons })
+            window.ChatFormat.renderText(textP, text, {
+              tags: editorChatTags,
+              icons: editorChatIcons,
+              markup: isRichMarkupAllowed(el),
+              baseFontWeight: el.style?.fontWeight,
+            })
           } else {
             textP.textContent = text
           }

@@ -2,6 +2,7 @@
   const tags = { tiktok: '[TT]', youtube: '[YT]' }
   const PODIUM_COLORS = { hit: '#3ddc84', near: '#ffd23f', miss: '#ff6b63' }
   const TOKEN_MARKER = /\uE000(tiktok|youtube)\uE001|\uE002(hit|near|miss)\uE003([^\uE000-\uE004]*)\uE004/gi
+  const MARKUP_TAG = /\[(?:#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})|(\/)|bg=#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})|(\/bg)|([bius])|(\/[bius]))\]/gi
   const stripMarker = (value) => String(value || '').replace(/[\uE000-\uE004]/g, '')
 
   /** Placeholder {platformTag} jadi marker privat; renderText() yang mengubahnya jadi
@@ -27,28 +28,215 @@
       .replace(/[\uE000-\uE004]/g, '')
   }
 
-  /** Render teks chat ke elemen: marker platform jadi <img> inline, marker akurasi
-   *  podium (\uE002hit|near|miss\uE003...\uE004) jadi <span> berwarna, sisanya text node. */
-  function renderText(target, text, options) {
+  function normalizeHexColor(hex) {
+    const h = String(hex || '').toLowerCase()
+    if (!/^[0-9a-f]{3}([0-9a-f]{3})?$/.test(h)) return ''
+    return `#${h}`
+  }
+
+  function styleSignature(style) {
+    if (!style) return ''
+    return [
+      style.color || '',
+      style.bg ? `${style.bg.id}:${style.bg.color}` : '',
+      style.bold ? 'b' : '',
+      style.italic ? 'i' : '',
+      style.underline ? 'u' : '',
+      style.strike ? 's' : '',
+    ].join('|')
+  }
+
+  /**
+   * Parse private platform/podium markers plus balanced inline rich-text markup:
+   *   [#RGB] / [#RRGGBB] ... [/]
+   *   [bg=#RGB] / [bg=#RRGGBB] ... [/bg]
+   *   [b] ... [/b], [i] ... [/i], [u] ... [/u], [s] ... [/s]
+   * Unmatched or unknown tags stay literal text. Returns null if no markers or
+   * matched markup tags exist (fast path for plain text).
+   */
+  function parseRichText(text, options) {
     const raw = String(text ?? '')
-    if (!raw.includes('\uE000') && !raw.includes('\uE002')) { target.textContent = raw; return }
-    const icon = (platform) => options?.icons?.[platform] || ''
-    const tag = (platform) => (options?.tags || tags)[platform] || ''
-    const line = document.createElement('span')
-    line.style.whiteSpace = 'pre-wrap'
-    target.replaceChildren(line)
+    const allowMarkup = options?.markup !== false
+    const hasMarker = raw.includes('\uE000') || raw.includes('\uE002')
+    const hasBracket = allowMarkup && raw.includes('[')
+    if (!hasMarker && !hasBracket) return null
+
+    const combined = allowMarkup
+      ? new RegExp(`${TOKEN_MARKER.source}|${MARKUP_TAG.source}`, 'gi')
+      : new RegExp(TOKEN_MARKER.source, 'gi')
+
+    const tokens = []
     let last = 0
     let match
-    TOKEN_MARKER.lastIndex = 0
-    while ((match = TOKEN_MARKER.exec(raw)) !== null) {
-      if (match.index > last) line.appendChild(document.createTextNode(raw.slice(last, match.index)))
+    let markerCount = 0
+    while ((match = combined.exec(raw)) !== null) {
+      if (match.index > last) {
+        tokens.push({ type: 'text', value: raw.slice(last, match.index) })
+      }
       if (match[1]) {
-        const platform = match[1].toLowerCase()
-        const src = icon(platform)
+        markerCount++
+        tokens.push({ type: 'icon', platform: match[1].toLowerCase() })
+      } else if (match[2]) {
+        markerCount++
+        tokens.push({ type: 'podium', status: match[2].toLowerCase(), value: match[3] || '' })
+      } else if (allowMarkup) {
+        if (match[4]) {
+          tokens.push({ type: 'tag', kind: 'color', op: 'open', color: normalizeHexColor(match[4]), raw: match[0], matched: false })
+        } else if (match[5]) {
+          tokens.push({ type: 'tag', kind: 'color', op: 'close', raw: match[0], matched: false })
+        } else if (match[6]) {
+          tokens.push({ type: 'tag', kind: 'bg', op: 'open', color: normalizeHexColor(match[6]), raw: match[0], matched: false })
+        } else if (match[7]) {
+          tokens.push({ type: 'tag', kind: 'bg', op: 'close', raw: match[0], matched: false })
+        } else if (match[8]) {
+          tokens.push({ type: 'tag', kind: match[8].toLowerCase(), op: 'open', raw: match[0], matched: false })
+        } else if (match[9]) {
+          tokens.push({ type: 'tag', kind: match[9].slice(1).toLowerCase(), op: 'close', raw: match[0], matched: false })
+        }
+      }
+      last = combined.lastIndex
+    }
+    if (last < raw.length) {
+      tokens.push({ type: 'text', value: raw.slice(last) })
+    }
+
+    // Pass 1: balanced matching per tag kind.
+    const stacks = { color: [], bg: [], b: [], i: [], u: [], s: [] }
+    let matchedTagCount = 0
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]
+      if (tok.type !== 'tag') continue
+      const stack = stacks[tok.kind]
+      if (!stack) continue
+      if (tok.op === 'open') {
+        stack.push(i)
+      } else if (stack.length > 0) {
+        const openIdx = stack.pop()
+        tokens[openIdx].matched = true
+        tok.matched = true
+        matchedTagCount += 2
+      }
+    }
+
+    if (markerCount === 0 && matchedTagCount === 0) return null
+
+    // Pass 2: build flat styled segments, merging adjacent text with identical style.
+    const colorStack = []
+    const bgStack = []
+    const counts = { b: 0, i: 0, u: 0, s: 0 }
+    let nextBgId = 1
+    const segments = []
+
+    const snapshotStyle = () => {
+      const color = colorStack.length > 0 ? colorStack[colorStack.length - 1] : ''
+      const bg = bgStack.length > 0 ? bgStack[bgStack.length - 1] : null
+      const bold = counts.b > 0
+      const italic = counts.i > 0
+      const underline = counts.u > 0
+      const strike = counts.s > 0
+      if (!color && !bg && !bold && !italic && !underline && !strike) return null
+      return { color, bg, bold, italic, underline, strike }
+    }
+
+    const pushText = (value) => {
+      if (!value) return
+      const style = snapshotStyle()
+      const sig = styleSignature(style)
+      const prev = segments[segments.length - 1]
+      if (prev && prev.type === 'text' && prev._sig === sig) {
+        prev.value += value
+        return
+      }
+      segments.push({ type: 'text', value, style, _sig: sig })
+    }
+
+    for (const tok of tokens) {
+      if (tok.type === 'text') {
+        pushText(tok.value)
+      } else if (tok.type === 'tag') {
+        if (!tok.matched) {
+          pushText(tok.raw)
+        } else if (tok.kind === 'color') {
+          if (tok.op === 'open') colorStack.push(tok.color)
+          else colorStack.pop()
+        } else if (tok.kind === 'bg') {
+          if (tok.op === 'open') bgStack.push({ color: tok.color, id: nextBgId++ })
+          else bgStack.pop()
+        } else {
+          counts[tok.kind] += tok.op === 'open' ? 1 : -1
+        }
+      } else if (tok.type === 'icon') {
+        segments.push({ type: 'icon', platform: tok.platform, style: snapshotStyle() })
+      } else if (tok.type === 'podium') {
+        segments.push({ type: 'podium', status: tok.status, value: tok.value, style: snapshotStyle() })
+      }
+    }
+
+    return segments.map(({ _sig, ...seg }) => seg)
+  }
+
+  function stripMarkup(text, options) {
+    const raw = String(text ?? '')
+    const parsed = parseRichText(raw, { markup: true })
+    if (!parsed) return stripIcons(raw, options)
+    const custom = options?.tags || tags
+    return parsed.map((seg) => {
+      if (seg.type === 'icon') return custom[seg.platform] || ''
+      return seg.value || ''
+    }).join('')
+  }
+
+  function resolveBoldWeight(baseFontWeight) {
+    const raw = String(baseFontWeight ?? '').trim().toLowerCase()
+    const num = raw === 'bold' ? 700 : (raw === 'normal' || !raw ? 400 : Number(raw))
+    return Number.isFinite(num) && num >= 700 ? '900' : '700'
+  }
+
+  /** Render teks chat / rich markup ke elemen: marker platform jadi <img> inline,
+   *  marker akurasi podium (\uE002hit|near|miss\uE003...\uE004) dan tag markup seimbang
+   *  ([#hex], [b], [i], [u], [s], [bg=#hex]) jadi <span> aman (textContent, tanpa innerHTML). */
+  function renderText(target, text, options) {
+    const raw = String(text ?? '')
+    const segments = parseRichText(raw, options)
+    if (!segments) { target.textContent = raw; return }
+
+    const icon = (platform) => options?.icons?.[platform] || ''
+    const tag = (platform) => (options?.tags || tags)[platform] || ''
+    const boldWeight = resolveBoldWeight(options?.baseFontWeight)
+    const line = document.createElement('span')
+    line.style.whiteSpace = options?.whiteSpace === 'nowrap' ? 'nowrap' : 'pre-wrap'
+    target.replaceChildren(line)
+
+    let activeBgId = null
+    let activeBgEl = null
+
+    for (const seg of segments) {
+      const bg = seg.style?.bg || null
+      let container = line
+      if (bg) {
+        if (activeBgId !== bg.id || !activeBgEl) {
+          activeBgEl = document.createElement('span')
+          activeBgEl.dataset.markupBg = bg.color
+          activeBgEl.style.background = bg.color
+          activeBgEl.style.padding = '0 0.28em'
+          activeBgEl.style.borderRadius = '0.2em'
+          activeBgEl.style.boxDecorationBreak = 'clone'
+          activeBgEl.style.webkitBoxDecorationBreak = 'clone'
+          line.appendChild(activeBgEl)
+          activeBgId = bg.id
+        }
+        container = activeBgEl
+      } else {
+        activeBgId = null
+        activeBgEl = null
+      }
+
+      if (seg.type === 'icon') {
+        const src = icon(seg.platform)
         if (src) {
           const img = document.createElement('img')
           img.src = src
-          img.alt = tag(platform)
+          img.alt = tag(seg.platform)
           img.draggable = false
           img.style.height = '1em'
           img.style.width = '1em'
@@ -56,22 +244,53 @@
           img.style.verticalAlign = '-0.15em'
           img.style.marginRight = '0.3em'
           img.style.display = 'inline-block'
-          line.appendChild(img)
+          container.appendChild(img)
         } else {
-          line.appendChild(document.createTextNode(tag(platform)))
+          container.appendChild(document.createTextNode(tag(seg.platform)))
         }
-      } else if (match[2]) {
-        const status = match[2].toLowerCase()
+      } else if (seg.type === 'podium') {
         const span = document.createElement('span')
-        span.dataset.podiumStatus = status
-        span.style.color = PODIUM_COLORS[status] || '#ffffff'
+        span.dataset.podiumStatus = seg.status
+        span.style.color = PODIUM_COLORS[seg.status] || '#ffffff'
         span.style.fontWeight = '700'
-        span.textContent = match[3] || ''
-        line.appendChild(span)
+        span.textContent = seg.value || ''
+        container.appendChild(span)
+      } else {
+        const st = seg.style
+        const hasInlineStyle = st && (st.color || st.bold || st.italic || st.underline || st.strike)
+        if (hasInlineStyle) {
+          const span = document.createElement('span')
+          if (st.color) {
+            span.dataset.markupColor = st.color
+            span.style.color = st.color
+          }
+          if (st.bold) {
+            span.dataset.markupBold = '1'
+            span.style.fontWeight = boldWeight
+          }
+          if (st.italic) {
+            span.dataset.markupItalic = '1'
+            span.style.fontStyle = 'italic'
+          }
+          const dec = []
+          if (st.underline) {
+            span.dataset.markupUnderline = '1'
+            dec.push('underline')
+          }
+          if (st.strike) {
+            span.dataset.markupStrike = '1'
+            dec.push('line-through')
+          }
+          if (dec.length > 0) {
+            span.style.textDecoration = dec.join(' ')
+          }
+          span.textContent = seg.value
+          container.appendChild(span)
+        } else {
+          container.appendChild(document.createTextNode(seg.value))
+        }
       }
-      last = TOKEN_MARKER.lastIndex
     }
-    if (last < raw.length) line.appendChild(document.createTextNode(raw.slice(last)))
   }
 
   const AVATAR_COLORS = ['#fe2c55', '#25f4ee', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6']
@@ -204,7 +423,7 @@
         flex-shrink: 0;
       }
       .f1-radio-author {
-        font-family: 'Titillium Web', 'Manrope', system-ui, sans-serif;
+        font-family: 'Archivo', 'Manrope', system-ui, sans-serif;
         font-weight: 900;
         font-size: 1.375em;
         line-height: 1.1;
@@ -1001,5 +1220,5 @@
     target.replaceChildren(list)
   }
 
-  global.ChatFormat = { formatChat, tags, stripIcons, renderText, renderChatList, renderF1RadioCard, renderYtGamingCard }
+  global.ChatFormat = { formatChat, tags, stripIcons, parseRichText, stripMarkup, renderText, renderChatList, renderF1RadioCard, renderYtGamingCard }
 })(window)

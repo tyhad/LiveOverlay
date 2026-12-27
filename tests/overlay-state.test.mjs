@@ -635,3 +635,172 @@ test('chat notification ytGaming merender kartu gaming di overlay.html untuk mem
   assert.equal(wrap.querySelector('.ty-chat-platform')?.textContent, 'MEMBER')
   assert.equal(wrap.querySelector('.ty-chat-message')?.textContent, 'Gas terus bang!')
 })
+
+test('inline rich-text markup: warna, bold/italic/u/s, bg pill nested, default plain text, & format uppercase', () => {
+  const o = bootOverlay()
+  const setText = (text) => o.w.__h.setControl({
+    counters: {},
+    eventStates: {},
+    timers: {},
+    texts: { TICKER: { value: text } },
+    hiddenControls: {},
+    textOverrides: {},
+  })
+
+  setText('[#FFD23F]SAFETY[/] [#0f0][b]OK[/b][/] [i]italic[/i] [u]under[/u] [s]strike[/s] [bg=#A855F7][#FFFFFF][b]1:18.421[/b][/][/bg]')
+  o.render(chatScene({
+    style: { text: '', fontSize: 20, fontWeight: '400', color: '#eeeeee' },
+    textBinding: { enabled: true, source: 'text', group: 'TICKER' },
+  }))
+
+  const node = o.node()
+  const colors = [...node.querySelectorAll('span[data-markup-color]')]
+  assert.equal(colors[0].dataset.markupColor, '#ffd23f')
+  assert.equal(colors[0].textContent, 'SAFETY')
+  assert.equal(colors[1].dataset.markupColor, '#0f0')
+  assert.equal(colors[1].dataset.markupBold, '1')
+  assert.equal(colors[1].style.fontWeight, '700')
+  assert.equal(colors[1].textContent, 'OK')
+
+  assert.equal(node.querySelector('span[data-markup-italic]')?.textContent, 'italic')
+  assert.equal(node.querySelector('span[data-markup-underline]')?.textContent, 'under')
+  assert.equal(node.querySelector('span[data-markup-strike]')?.textContent, 'strike')
+
+  const bgs = [...node.querySelectorAll('span[data-markup-bg]')]
+  assert.equal(bgs.length, 1, 'consecutive nested segments share one pill wrapper')
+  assert.equal(bgs[0].dataset.markupBg, '#a855f7')
+  assert.equal(bgs[0].textContent, '1:18.421')
+  const inner = bgs[0].querySelector('span[data-markup-color]')
+  assert.equal(inner?.dataset.markupColor, '#ffffff')
+  assert.equal(inner?.dataset.markupBold, '1')
+
+  // Plain text inherits defaults without markup spans
+  setText('Plain status line')
+  o.render(chatScene({
+    style: { text: '', fontSize: 20, fontWeight: '400', color: '#eeeeee' },
+    textBinding: { enabled: true, source: 'text', group: 'TICKER' },
+  }))
+  assert.equal(o.node().querySelectorAll('[data-markup-color], [data-markup-bg], [data-markup-bold]').length, 0)
+  assert.equal(o.node().textContent, 'Plain status line')
+
+  // Case-insensitive tags survive format: 'uppercase'
+  setText('[#ff4d4d][b]red flag[/b][/]')
+  o.render(chatScene({
+    style: { text: '', fontSize: 20, fontWeight: '400', color: '#eeeeee' },
+    textBinding: { enabled: true, source: 'text', group: 'TICKER', format: 'uppercase' },
+  }))
+  const upperSpan = o.node().querySelector('span[data-markup-color]')
+  assert.equal(upperSpan?.dataset.markupColor, '#ff4d4d')
+  assert.equal(upperSpan?.dataset.markupBold, '1')
+  assert.equal(upperSpan?.textContent, 'RED FLAG')
+})
+
+test('inline rich-text markup: tag tak dikenal/tak tertutup tetap literal & aman dari XSS', () => {
+  const o = bootOverlay()
+  o.w.__h.setControl({
+    counters: {},
+    eventStates: {},
+    timers: {},
+    texts: {
+      SAFE: { value: '[TT] [P1] [+0.42s] [b]unclosed [#FFD23F]<img src=x onerror=alert(1)>[/] [#123;background:red]bad[/]' },
+    },
+    hiddenControls: {},
+    textOverrides: {},
+  })
+  o.render(chatScene({
+    textBinding: { enabled: true, source: 'text', group: 'SAFE' },
+  }))
+
+  const node = o.node()
+  assert.equal(node.querySelector('img'), null, 'HTML injection must never create elements')
+  assert.ok(node.textContent.includes('[TT] [P1] [+0.42s] [b]unclosed '))
+  assert.ok(node.textContent.includes('<img src=x onerror=alert(1)>'))
+  assert.ok(node.textContent.includes('[#123;background:red]bad[/]'))
+  assert.equal(node.querySelectorAll('span[data-markup-color]').length, 1)
+  assert.equal(node.querySelector('span[data-markup-color]')?.dataset.markupColor, '#ffd23f')
+})
+
+test('inline rich-text markup: chat penonton tetap diproteksi dari markup injection', () => {
+  const o = bootOverlay()
+  o.feed({
+    seq: 1,
+    items: [chatEvent(1, 'tiktok', 'spammer', '[#ff0000][b]SPAM[/b][/]')],
+    joinNotif: { state: 'showing', seq: 1, author: '[#00ff00]hacker[/]', message: '', platform: 'tiktok', showUntil: 1, queueLength: 0, reviewing: false },
+  })
+
+  // source: 'chat' join
+  o.render(chatScene({
+    textBinding: { enabled: true, source: 'chat', field: 'join', template: 'Welcome {author}' },
+  }))
+  assert.equal(o.node().querySelectorAll('[data-markup-color], [data-markup-bold]').length, 0)
+  assert.ok(o.node().textContent.includes('[#00ff00]hacker[/]'))
+
+  // source: 'chat' marquee
+  o.render(chatScene({
+    marquee: { enabled: true, speed: 80, gap: 40, direction: 'rtl' },
+    textBinding: { enabled: true, source: 'chat', field: 'stack', lines: 1, template: '{message}' },
+  }))
+  assert.equal(o.node().querySelectorAll('[data-markup-color], [data-markup-bold]').length, 0)
+  assert.ok(o.node().textContent.includes('[#ff0000][b]SPAM[/b][/]'))
+
+  // legacy latestChatMessage
+  o.render(chatScene({
+    marquee: { enabled: false },
+    textBinding: { enabled: true, source: 'platform', field: 'latestChatMessage' },
+  }))
+  assert.equal(o.node().querySelectorAll('[data-markup-color], [data-markup-bold]').length, 0)
+  assert.equal(o.node().textContent, '[#ff0000][b]SPAM[/b][/]')
+})
+
+test('inline rich-text markup: berjalan di Marquee & Scroll dan stripMarkup membersihkan tag', () => {
+  const o = bootOverlay()
+  o.w.__h.setControl({
+    counters: {},
+    eventStates: {},
+    timers: {},
+    texts: {
+      FEED: { value: 'P1 [#3671C6][b]VER[/b][/] • [bg=#E10600][#FFFFFF]SOFT[/][/bg]' },
+    },
+    hiddenControls: {},
+    textOverrides: {},
+  })
+
+  // Marquee
+  o.render(chatScene({
+    width: 600,
+    height: 60,
+    marquee: { enabled: true, speed: 80, gap: 40, direction: 'rtl' },
+    textBinding: { enabled: true, source: 'text', group: 'FEED' },
+  }))
+  const marqueeTrack = o.node().querySelector('.marquee-track')
+  assert.ok(marqueeTrack, 'marquee track should exist')
+  assert.ok(marqueeTrack.querySelector('span[data-markup-color="#3671c6"]'))
+  assert.ok(marqueeTrack.querySelector('span[data-markup-bg="#e10600"]'))
+  assert.ok(marqueeTrack.querySelector('span[data-markup-bold="1"]'))
+
+  // Scroll
+  o.render(chatScene({
+    width: 600,
+    height: 120,
+    marquee: { enabled: false },
+    scroll: { enabled: true, speed: 60, gap: 30, direction: 'up', yoyo: false },
+    textBinding: { enabled: true, source: 'text', group: 'FEED' },
+  }))
+  const scrollTrack = o.node().querySelector('.scroll-track')
+  assert.ok(scrollTrack, 'scroll track should exist')
+  assert.ok(scrollTrack.querySelector('span[data-markup-color="#3671c6"]'))
+  assert.ok(scrollTrack.querySelector('span[data-markup-bg="#e10600"]'))
+
+  assert.equal(
+    o.w.ChatFormat.stripMarkup('P1 [#3671C6][b]VER[/b][/] • [bg=#E10600][#FFFFFF]SOFT[/][/bg]'),
+    'P1 VER • SOFT',
+  )
+})
+
+test('control.html memuat /chat-format.js dan menampilkan elemen live preview teks', () => {
+  const controlHtml = fs.readFileSync(path.join(root, 'public/control.html'), 'utf8')
+  assert.ok(controlHtml.includes('<script src="/chat-format.js"></script>'))
+  assert.ok(controlHtml.includes('.text-preview'))
+  assert.ok(controlHtml.includes('data-text-preview'))
+  assert.equal(/https?:\/\/(?:cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)/.test(controlHtml), false)
+})

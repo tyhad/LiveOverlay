@@ -153,16 +153,48 @@
 
     const measureCtx = document.createElement('canvas').getContext('2d')
 
-    function measureTextWidth(text, style = {}) {
+    function isRichMarkupAllowed(el) {
+      const b = el?.textBinding
+      if (!b?.enabled) return true
+      if (b.source === 'chat') return false
+      if (b.source === 'platform' && (b.field === 'latestChatAuthor' || b.field === 'latestChatMessage')) return false
+      return true
+    }
+
+    function measureTextWidth(text, style = {}, allowMarkup = false) {
       const fontSize = style.fontSize || 18
       const fontFamily = getFontStack(style.fontFamily)
-      const fontWeight = style.fontWeight || 'normal'
+      const baseWeight = style.fontWeight || 'normal'
       const letterSpacing = style.letterSpacing || 0
-      measureCtx.font = `${fontWeight} ${fontSize}px ${fontFamily}`
-      const base = measureCtx.measureText(text).width
-      const codePointLength = Array.from(text || '').length
-      const extra = letterSpacing * Math.max(0, codePointLength - 1)
-      return base + extra
+      const measurePlain = (str, weight, italic = false) => {
+        const codePointLength = Array.from(str || '').length
+        const extra = letterSpacing * Math.max(0, codePointLength - 1)
+        if (!measureCtx) return codePointLength * fontSize * 0.6 + extra
+        measureCtx.font = `${italic ? 'italic ' : ''}${weight} ${fontSize}px ${fontFamily}`
+        return measureCtx.measureText(str).width + extra
+      }
+      if (allowMarkup && window.ChatFormat?.parseRichText) {
+        const parsed = window.ChatFormat.parseRichText(text, { markup: true })
+        if (parsed) {
+          const rawWeight = String(baseWeight).trim().toLowerCase()
+          const numWeight = rawWeight === 'bold' ? 700 : (rawWeight === 'normal' || !rawWeight ? 400 : Number(rawWeight))
+          const boldWeight = Number.isFinite(numWeight) && numWeight >= 700 ? '900' : '700'
+          const seenBg = new Set()
+          let total = 0
+          for (const seg of parsed) {
+            if (seg.style?.bg && !seenBg.has(seg.style.bg.id)) {
+              seenBg.add(seg.style.bg.id)
+              total += fontSize * 0.56
+            }
+            if (seg.type === 'text' || seg.type === 'podium') {
+              const w = seg.type === 'podium' ? '700' : (seg.style?.bold ? boldWeight : baseWeight)
+              total += measurePlain(seg.value || '', w, Boolean(seg.style?.italic))
+            }
+          }
+          return total
+        }
+      }
+      return measurePlain(text, baseWeight, false)
     }
 
     function ensureMarqueeTrack(node) {
@@ -238,8 +270,16 @@
           return
         }
       }
-      if (window.ChatFormat?.renderText) window.ChatFormat.renderText(textEl, text, { tags: chatTags, icons: chatIcons })
-      else textEl.textContent = text
+      if (window.ChatFormat?.renderText) {
+        window.ChatFormat.renderText(textEl, text, {
+          tags: chatTags,
+          icons: chatIcons,
+          markup: isRichMarkupAllowed(el),
+          baseFontWeight: el.style?.fontWeight,
+        })
+      } else {
+        textEl.textContent = text
+      }
     }
 
     function applyMarqueeText(node, el, text) {
@@ -247,13 +287,14 @@
       const speed = cfg.speed || 80
       const gap = cfg.gap ?? 60
       const style = el.style || {}
+      const allowMarkup = isRichMarkupAllowed(el)
       // Ikon platform tidak didukung di marquee (pengukuran teks pakai canvas),
       // jadi marker diganti teks tag supaya tidak muncul karakter kosong.
       if (window.ChatFormat?.stripIcons) text = window.ChatFormat.stripIcons(text, { tags: chatTags })
-      const textWidth = measureTextWidth(text, style)
+      const textWidth = measureTextWidth(text, style, allowMarkup)
 
       const record = renderedElements.get(el.id)
-      const sig = [text, el.width, speed, gap, style.fontSize, style.fontFamily, style.fontWeight, style.letterSpacing, style.textShadowColor, style.textShadowOffsetX, style.textShadowOffsetY, style.textShadowBlur, getEffectiveTextColor(el)].join('|')
+      const sig = [text, allowMarkup, el.width, speed, gap, style.fontSize, style.fontFamily, style.fontWeight, style.letterSpacing, style.textShadowColor, style.textShadowOffsetX, style.textShadowOffsetY, style.textShadowBlur, getEffectiveTextColor(el)].join('|')
 
       if (record && record.scrollTween) {
         record.scrollTween.kill()
@@ -273,7 +314,17 @@
 
       for (let i = 0; i < copiesNeeded; i++) {
         const span = document.createElement('span')
-        span.textContent = text
+        if (window.ChatFormat?.renderText) {
+          window.ChatFormat.renderText(span, text, {
+            tags: chatTags,
+            icons: {},
+            markup: allowMarkup,
+            baseFontWeight: style.fontWeight,
+            whiteSpace: 'nowrap',
+          })
+        } else {
+          span.textContent = text
+        }
         span.style.marginRight = `${gap}px`
         span.style.flexShrink = '0'
         span.style.fontFamily = getFontStack(style.fontFamily)
@@ -331,11 +382,12 @@
       const yoyo = !!cfg.yoyo
       const yoyoDelay = Math.max(0, cfg.yoyoDelay ?? 1)
       const style = el.style || {}
+      const allowMarkup = isRichMarkupAllowed(el)
       // Ikon platform tidak didukung di scroll; marker diganti teks tag.
       if (window.ChatFormat?.stripIcons) text = window.ChatFormat.stripIcons(text, { tags: chatTags })
 
       const record = renderedElements.get(el.id)
-      const sig = [text, el.width, el.height, speed, gap, direction, yoyo, yoyoDelay, style.fontSize, style.fontFamily, style.fontWeight, style.letterSpacing, style.padding, style.textAlign, style.textTransform, style.textShadowColor, style.textShadowOffsetX, style.textShadowOffsetY, style.textShadowBlur, getEffectiveTextColor(el)].join('|')
+      const sig = [text, allowMarkup, el.width, el.height, speed, gap, direction, yoyo, yoyoDelay, style.fontSize, style.fontFamily, style.fontWeight, style.letterSpacing, style.padding, style.textAlign, style.textTransform, style.textShadowColor, style.textShadowOffsetX, style.textShadowOffsetY, style.textShadowBlur, getEffectiveTextColor(el)].join('|')
 
       if (record && record.marqueeTween) {
         record.marqueeTween.kill()
@@ -372,7 +424,16 @@
         } else {
           block.style.textShadow = 'none'
         }
-        block.textContent = content
+        if (window.ChatFormat?.renderText) {
+          window.ChatFormat.renderText(block, content, {
+            tags: chatTags,
+            icons: {},
+            markup: allowMarkup,
+            baseFontWeight: style.fontWeight,
+          })
+        } else {
+          block.textContent = content
+        }
         return block
       }
 
@@ -962,6 +1023,7 @@
           const isRichChatList = Boolean(el.textBinding?.enabled && el.textBinding?.source === 'chat' && el.textBinding?.field !== 'join' && window.ChatFormat?.renderChatList)
           const staticTextSig = [
             text,
+            isRichMarkupAllowed(el),
             s.verticalAlign || 'center',
             s.fontFamily || '',
             s.fontSize || 18,

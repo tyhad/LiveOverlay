@@ -93,10 +93,7 @@
 
   const RANK_COLORS = { 1: '#facc15', 2: '#e2e8f0', 3: '#fb923c' }
   const F1_RADIO_STYLE_ID = 'f1-radio-styles'
-  const F1_WAVE_HEIGHTS = [
-    0.35, 0.55, 0.82, 0.45, 0.95, 0.65, 0.40, 0.88, 1.00, 0.58,
-    0.76, 0.96, 0.50, 0.84, 0.68, 0.92, 0.48, 0.78, 0.52, 0.36,
-  ]
+  const F1_WAVE_HEIGHTS = [0.47, 0.87, 0.67, 1.0, 0.6, 0.33]
 
   function ensureF1RadioStyles(doc) {
     if (!doc || doc.getElementById(F1_RADIO_STYLE_ID)) return
@@ -104,200 +101,172 @@
     style.id = F1_RADIO_STYLE_ID
     style.textContent = `
       @keyframes f1RadioWave {
-        0%, 100% { transform: scaleY(0.24); }
+        0%, 100% { transform: scaleY(0.28); }
         50% { transform: scaleY(1); }
       }
       @keyframes f1RadioPulse {
         0%, 100% { opacity: 1; }
         50% { opacity: 0.35; }
       }
+      .f1-radio-slot {
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        padding: 2.625em 2.5em 2.875em 2.5em;
+        display: flex;
+        align-items: stretch;
+        justify-content: center;
+        overflow: visible;
+        text-shadow: none;
+      }
       .f1-radio-card {
+        position: relative;
         width: 100%;
         height: 100%;
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
-        justify-content: flex-start;
-        overflow: hidden;
-        padding: 0.5em 0.68em;
-        gap: 0.34em;
-        border-radius: 0.52em;
-        background: linear-gradient(180deg, #131622 0%, #090b10 100%);
-        border: 2px solid var(--f1-border, rgba(225, 6, 0, 0.72));
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0.65em var(--f1-glow, rgba(225, 6, 0, 0.28));
-        font-family: 'Titillium Web', 'Manrope', system-ui, -apple-system, sans-serif;
+        background: #1D2025;
+        border: 0.21875em solid #FFFFFF;
+        border-radius: 0.75em;
+        transform: rotate(-0.8deg);
+        box-shadow: 0 0.875em 1.75em rgba(0, 0, 0, 0.58), 0 0.25em 0.5em rgba(0, 0, 0, 0.62);
+        font-family: 'Manrope', system-ui, -apple-system, sans-serif;
         text-shadow: none;
+        overflow: visible;
+      }
+      .f1-radio-lip {
+        position: absolute;
+        left: -0.0625em;
+        right: -0.0625em;
+        bottom: -0.0625em;
+        height: 0.375em;
+        border-radius: 0 0 0.5em 0.5em;
+        background: var(--f1-primary, #B8E62E);
+        pointer-events: none;
+      }
+      .f1-radio-tab {
+        position: absolute;
+        top: -1.1875em;
+        left: 1.375em;
+        height: 1.875em;
+        padding: 0 0.875em 0 0.75em;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5em;
+        background: #262A31;
+        border: 0.125em solid #454C59;
+        border-radius: 0.375em;
+        transform: skewX(-10deg);
+        box-sizing: border-box;
+      }
+      .f1-radio-dot {
+        width: 0.5625em;
+        height: 0.5625em;
+        border-radius: 9999px;
+        background: var(--f1-primary, #B8E62E);
+        box-shadow: 0 0 0.35em var(--f1-primary, #B8E62E);
+        animation: f1RadioPulse 1.4s ease-in-out infinite;
+        flex-shrink: 0;
+      }
+      .f1-radio-label {
+        font-family: 'JetBrains Mono', monospace;
+        font-weight: 700;
+        font-size: 0.71875em;
+        letter-spacing: 0.06875em;
+        color: #EFF1F4;
+        text-transform: uppercase;
+        line-height: 1;
+        white-space: nowrap;
       }
       .f1-radio-header {
-        flex-shrink: 0;
+        margin: 1.375em 1.5em 0 1.5em;
+        padding-bottom: 0.75em;
+        border-bottom: 0.09375em solid #31363F;
         display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 0.04em;
-        min-width: 0;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75em;
+        flex-shrink: 0;
       }
       .f1-radio-author-row {
         display: flex;
         align-items: center;
-        justify-content: flex-end;
-        gap: 0.32em;
-        max-width: 100%;
+        gap: 0.625em;
         min-width: 0;
+        flex: 1;
+      }
+      .f1-radio-accent-bar {
+        width: 0.25em;
+        height: 2em;
+        border-radius: 0.125em;
+        background: var(--f1-primary, #B8E62E);
+        flex-shrink: 0;
       }
       .f1-radio-author {
-        font-size: 1.06em;
+        font-family: 'Titillium Web', 'Manrope', system-ui, sans-serif;
         font-weight: 900;
-        line-height: 1.05;
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-        color: var(--f1-primary, #E10600);
+        font-size: 1.375em;
+        line-height: 1.1;
+        color: #EFF1F4;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 100%;
       }
-      .f1-radio-label-row {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 0.3em;
-      }
-      .f1-radio-dot {
-        width: 0.38em;
-        height: 0.38em;
-        border-radius: 9999px;
-        background: var(--f1-primary, #E10600);
-        box-shadow: 0 0 0.35em var(--f1-primary, #E10600);
-        animation: f1RadioPulse 1.4s ease-in-out infinite;
-        flex-shrink: 0;
-      }
-      .f1-radio-label {
-        font-size: 0.84em;
-        font-weight: 900;
-        line-height: 1;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: #ffffff;
-      }
-      .f1-radio-strip {
-        position: relative;
-        flex-shrink: 0;
-        width: 100%;
-        height: 2.02em;
-        border-radius: 0.26em;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 0.42em;
-        background: linear-gradient(90deg, var(--f1-band-bg, rgba(225, 6, 0, 0.16)) 0%, rgba(255, 255, 255, 0.035) 50%, var(--f1-band-bg, rgba(225, 6, 0, 0.16)) 100%);
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-        border-bottom: 1px solid var(--f1-border, rgba(225, 6, 0, 0.65));
-      }
       .f1-radio-wave {
-        position: absolute;
-        inset: 0.2em 0.32em;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 0.12em;
-        pointer-events: none;
-        opacity: 0.34;
+        gap: 0.25em;
+        height: 1.875em;
+        flex-shrink: 0;
       }
       .f1-radio-bar {
-        flex: 1;
-        border-radius: 9999px;
-        background: var(--f1-primary, #E10600);
+        width: 0.3125em;
+        border-radius: 0.15625em;
+        background: var(--f1-primary, #B8E62E);
         transform-origin: center center;
         will-change: transform;
         animation: f1RadioWave 0.95s ease-in-out infinite;
       }
-      .f1-radio-slot-left,
-      .f1-radio-slot-right {
-        position: relative;
-        z-index: 1;
-        display: flex;
-        align-items: center;
-      }
-      .f1-radio-number {
-        font-size: 1.56em;
-        font-weight: 900;
-        font-style: italic;
-        line-height: 0.95;
-        letter-spacing: -0.04em;
-        color: var(--f1-primary, #E10600);
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
-      }
-      .f1-radio-abbr {
-        font-size: 1.08em;
-        font-weight: 900;
-        font-style: italic;
-        line-height: 1;
-        letter-spacing: 0.04em;
-        color: var(--f1-primary, #E10600);
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
-      }
-      .f1-radio-avatar {
-        width: 1.54em;
-        height: 1.54em;
-        border-radius: 9999px;
-        overflow: hidden;
-        border: 2px solid var(--f1-primary, #E10600);
-        background: #111827;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
-        flex-shrink: 0;
-      }
-      .f1-radio-avatar img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-      .f1-radio-logo {
-        height: 1.48em;
-        width: auto;
-        max-width: 3.2em;
-        object-fit: contain;
-        display: block;
-        flex-shrink: 0;
-        filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.65));
-      }
-      .f1-radio-logo-fallback {
-        font-size: 0.74em;
-        font-weight: 900;
-        letter-spacing: 0.06em;
-        padding: 0.14em 0.42em;
-        border-radius: 0.25em;
-        background: rgba(0, 0, 0, 0.55);
-        border: 1px solid var(--f1-border, rgba(225, 6, 0, 0.7));
-        color: #ffffff;
-      }
       .f1-radio-msg-wrap {
+        padding: 0.75em 1.5em 1.6em 1.5em;
         flex: 1;
         min-height: 0;
         overflow: hidden;
         display: flex;
         align-items: flex-start;
         width: 100%;
+        box-sizing: border-box;
       }
       .f1-radio-msg {
         width: 100%;
-        font-size: 0.88em;
-        font-weight: 700;
-        line-height: 1.25;
-        letter-spacing: 0.015em;
-        text-transform: uppercase;
-        color: var(--f1-text, #F8FAFC);
+        font-family: 'Manrope', system-ui, sans-serif;
+        font-weight: 800;
+        font-size: 1.25em;
+        line-height: 1.4;
+        color: #EFF1F4;
         display: -webkit-box;
         -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: normal;
         word-break: break-word;
         overflow-wrap: anywhere;
+      }
+      .f1-radio-meta {
+        position: absolute;
+        right: 1.5em;
+        bottom: 0.875em;
+        font-family: 'JetBrains Mono', monospace;
+        font-weight: 700;
+        font-size: 0.65625em;
+        letter-spacing: 0.0875em;
+        color: #9BA3AE;
+        text-transform: uppercase;
+        line-height: 1;
+        white-space: nowrap;
       }
     `
     ;(doc.head || doc.documentElement || doc.body).appendChild(style)
@@ -332,132 +301,93 @@
   }
 
   /**
-   * Render kartu Chat Notification bergaya F1 Team Radio:
-   * - Warna, logo tim, dan nomor driver menyesuaikan username/isi chat.
-   * - Proporsi mengikuti fontSize Editor (em) dan otomatis adaptif di kotak pendek.
-   * - Pesan panjang terpotong rapi dengan `...` sesuai tinggi sisa kartu.
+   * Render kartu Chat Notification bergaya Tyhad 2027 CHAT RADIO:
+   * - Desain sesuai obj-team-radio-card.svg (560x260 proporsional, tilt -0.8deg, tab skewed).
+   * - 0% logo/tag platform dan 0% avatar.
+   * - Aksen default Acid Lime (#B8E62E), otomatis mengikuti warna tim F1 bila cocok atau !command dipakai.
    */
   function renderF1RadioCard(target, item, options) {
     const doc = target.ownerDocument || document
     ensureF1RadioStyles(doc)
 
     const theme = resolveThemeForItem(item, options)
-    const platform = item?.platform || ''
-    const iconSrc = options?.icons?.[platform] || ''
-    const tagText = (options?.tags || tags)[platform] || ''
-    const rawFontSize = Math.max(10, Number(options?.fontSize) || 24)
+    const boxWidth = Number(options?.boxWidth) || 0
     const boxHeight = Number(options?.boxHeight) || 0
-    const padding = Math.max(0, Number(options?.padding) || 0)
-    const innerHeight = boxHeight > 0 ? Math.max(60, boxHeight - padding * 2) : 0
-    // Kalau kotak terlalu pendek dibanding fontSize (mis. banner 900x145 dengan font 32px),
-    // turunkan skala dasar kartu secukupnya supaya header, waveform, dan minimal 1-2 baris pesan tetap tampil utuh.
-    const cardFontSize = innerHeight > 0 ? Math.min(rawFontSize, Math.max(11, innerHeight / 6.9)) : rawFontSize
-
-    const msgAlign = options?.textAlign === 'center' ? 'center' : (options?.textAlign === 'left' ? 'left' : 'right')
+    const scale = (boxWidth > 0 && boxHeight > 0)
+      ? Math.min(boxWidth / 560, boxHeight / 260)
+      : (boxHeight > 0 ? boxHeight / 260 : 1)
+    const baseFontPx = Math.max(8, 16 * scale)
     const driverNumber = theme.driver?.number || ''
-    const badges = Array.isArray(item?.badges) ? item.badges.slice(0, 3) : []
-    const badgeSig = badges.map((b) => `${b?.type || ''}:${b?.label || ''}`).join(',')
+    const accentColor = theme.matched ? theme.colors.primary : '#B8E62E'
+    const metaText = (theme.matched && driverNumber)
+      ? `${theme.teamAbbr} // #${driverNumber}`
+      : (theme.matched ? `${theme.teamAbbr} // RADIO` : 'LIVE CHAT')
+    const senderText = stripMarker(item?.author || 'viewer')
+    const resolvedMsg = typeof theme.displayMessage === 'string'
+      ? stripMarker(theme.displayMessage).trim()
+      : stripMarker(item?.message || '').trim()
 
     const sig = [
-      stripMarker(item?.author || ''),
-      stripMarker(item?.message || ''),
-      platform,
-      item?.avatar || '',
-      badgeSig,
+      senderText,
+      resolvedMsg,
       theme.teamId,
+      theme.matched ? 1 : 0,
       driverNumber,
-      theme.logoUrl,
-      msgAlign,
-      Math.round(cardFontSize * 10),
-      Math.round(innerHeight),
+      accentColor,
+      metaText,
+      Math.round(baseFontPx * 10),
     ].join('|')
 
     const existing = target.firstElementChild
-    if (existing && existing.classList?.contains('f1-radio-card') && existing.dataset?.f1RadioSig === sig) {
+    if (existing && existing.classList?.contains('f1-radio-slot') && existing.dataset?.f1RadioSig === sig) {
       return theme
     }
 
+    const slot = doc.createElement('div')
+    slot.className = 'f1-radio-slot'
+    slot.dataset.f1RadioSig = sig
+    slot.style.fontSize = `${baseFontPx}px`
+    slot.style.setProperty('--f1-primary', accentColor)
+
     const card = doc.createElement('div')
     card.className = `f1-radio-card f1-radio-card--${theme.teamId}`
-    card.dataset.f1RadioSig = sig
     card.dataset.f1Team = theme.teamId
     if (driverNumber) card.dataset.f1DriverNumber = driverNumber
-    card.style.fontSize = `${cardFontSize}px`
-    card.style.setProperty('--f1-primary', theme.colors.primary)
-    card.style.setProperty('--f1-text', theme.colors.text)
-    card.style.setProperty('--f1-band-bg', theme.colors.bandBg)
-    card.style.setProperty('--f1-border', theme.colors.border || theme.colors.primary)
-    card.style.setProperty('--f1-glow', theme.colors.glow || theme.colors.bandBg)
+    card.style.setProperty('--f1-primary', accentColor)
 
-    // 1. Header: Username (warna tim) + RADIO (putih) rata kanan
+    // Bottom accent lip
+    const lip = doc.createElement('div')
+    lip.className = 'f1-radio-lip'
+    lip.setAttribute('aria-hidden', 'true')
+    card.appendChild(lip)
+
+    // Top-left skewed tab
+    const tab = doc.createElement('div')
+    tab.className = 'f1-radio-tab'
+    const dot = doc.createElement('span')
+    dot.className = 'f1-radio-dot'
+    tab.appendChild(dot)
+    const radioLabel = doc.createElement('span')
+    radioLabel.className = 'f1-radio-label'
+    radioLabel.textContent = 'CHAT RADIO'
+    tab.appendChild(radioLabel)
+    card.appendChild(tab)
+
+    // Header: left accent bar + sender, right 6-bar waveform
     const header = doc.createElement('div')
     header.className = 'f1-radio-header'
 
     const authorRow = doc.createElement('div')
     authorRow.className = 'f1-radio-author-row'
-
-    for (const b of badges) {
-      if (!b || !b.label) continue
-      const style = BADGE_STYLES[b.type] || { bg: 'rgba(255,255,255,0.2)', color: '#ffffff' }
-      const badgeEl = doc.createElement('span')
-      badgeEl.className = `tt-chat-badge tt-chat-badge--${b.type || 'default'}`
-      badgeEl.textContent = String(b.label)
-      badgeEl.style.fontSize = '0.5em'
-      badgeEl.style.fontWeight = '800'
-      badgeEl.style.padding = '0.12em 0.42em'
-      badgeEl.style.borderRadius = '9999px'
-      badgeEl.style.lineHeight = '1.15'
-      badgeEl.style.background = style.bg
-      badgeEl.style.color = style.color
-      badgeEl.style.flexShrink = '0'
-      authorRow.appendChild(badgeEl)
-    }
-
+    const accentBar = doc.createElement('span')
+    accentBar.className = 'f1-radio-accent-bar'
+    accentBar.setAttribute('aria-hidden', 'true')
+    authorRow.appendChild(accentBar)
     const authorEl = doc.createElement('span')
     authorEl.className = 'f1-radio-author'
-    authorEl.textContent = stripMarker(item?.author || 'VIEWER')
+    authorEl.textContent = senderText
     authorRow.appendChild(authorEl)
     header.appendChild(authorRow)
-
-    const labelRow = doc.createElement('div')
-    labelRow.className = 'f1-radio-label-row'
-
-    if (iconSrc) {
-      const pImg = doc.createElement('img')
-      pImg.className = 'f1-radio-platform-icon'
-      pImg.src = iconSrc
-      pImg.alt = tagText
-      pImg.draggable = false
-      pImg.style.height = '0.78em'
-      pImg.style.width = '0.78em'
-      pImg.style.objectFit = 'contain'
-      pImg.style.flexShrink = '0'
-      labelRow.appendChild(pImg)
-    } else if (tagText) {
-      const pTag = doc.createElement('span')
-      pTag.className = 'f1-radio-platform-tag'
-      pTag.textContent = tagText
-      pTag.style.fontSize = '0.62em'
-      pTag.style.fontWeight = '800'
-      pTag.style.opacity = '0.75'
-      labelRow.appendChild(pTag)
-    }
-
-    const dot = doc.createElement('span')
-    dot.className = 'f1-radio-dot'
-    labelRow.appendChild(dot)
-
-    const radioLabel = doc.createElement('span')
-    radioLabel.className = 'f1-radio-label'
-    radioLabel.textContent = 'RADIO'
-    labelRow.appendChild(radioLabel)
-
-    header.appendChild(labelRow)
-    card.appendChild(header)
-
-    // 2. Waveform Strip: equalizer halus + slot kiri (nomor driver / avatar / kode tim) + logo tim kanan
-    const strip = doc.createElement('div')
-    strip.className = 'f1-radio-strip'
 
     const wave = doc.createElement('div')
     wave.className = 'f1-radio-wave'
@@ -466,108 +396,32 @@
       const bar = doc.createElement('span')
       bar.className = 'f1-radio-bar'
       bar.style.height = `${Math.round(F1_WAVE_HEIGHTS[i] * 100)}%`
-      bar.style.animationDelay = `${((i * 0.085) % 0.9).toFixed(2)}s`
-      bar.style.animationDuration = `${(0.75 + (i % 4) * 0.14).toFixed(2)}s`
+      bar.style.animationDelay = `${((i * 0.11) % 0.9).toFixed(2)}s`
+      bar.style.animationDuration = `${(0.75 + (i % 3) * 0.14).toFixed(2)}s`
       wave.appendChild(bar)
     }
-    strip.appendChild(wave)
+    header.appendChild(wave)
+    card.appendChild(header)
 
-    const leftSlot = doc.createElement('div')
-    leftSlot.className = 'f1-radio-slot-left'
-
-    const makeAbbrEl = () => {
-      const abbrEl = doc.createElement('span')
-      abbrEl.className = 'f1-radio-abbr'
-      abbrEl.textContent = theme.teamAbbr || 'F1'
-      return abbrEl
-    }
-
-    if (driverNumber) {
-      const numEl = doc.createElement('span')
-      numEl.className = 'f1-radio-number'
-      numEl.textContent = driverNumber
-      leftSlot.appendChild(numEl)
-    } else if (item?.avatar) {
-      const avatarBox = doc.createElement('div')
-      avatarBox.className = 'f1-radio-avatar'
-      const avatarImg = doc.createElement('img')
-      avatarImg.src = item.avatar
-      avatarImg.alt = ''
-      avatarImg.draggable = false
-      avatarImg.referrerPolicy = 'no-referrer'
-      avatarImg.addEventListener('error', () => {
-        avatarBox.replaceWith(makeAbbrEl())
-      })
-      avatarBox.appendChild(avatarImg)
-      leftSlot.appendChild(avatarBox)
-    } else {
-      leftSlot.appendChild(makeAbbrEl())
-    }
-    strip.appendChild(leftSlot)
-
-    const rightSlot = doc.createElement('div')
-    rightSlot.className = 'f1-radio-slot-right'
-
-    const makeLogoFallback = () => {
-      const fb = doc.createElement('span')
-      fb.className = 'f1-radio-logo-fallback'
-      fb.textContent = theme.teamAbbr || 'F1'
-      return fb
-    }
-
-    if (theme.logoUrl) {
-      const logoImg = doc.createElement('img')
-      logoImg.className = 'f1-radio-logo'
-      logoImg.src = theme.logoUrl
-      logoImg.alt = theme.teamName || theme.teamAbbr || 'F1'
-      logoImg.draggable = false
-      logoImg.addEventListener('error', () => {
-        logoImg.replaceWith(makeLogoFallback())
-      })
-      rightSlot.appendChild(logoImg)
-    } else {
-      rightSlot.appendChild(makeLogoFallback())
-    }
-    strip.appendChild(rightSlot)
-    card.appendChild(strip)
-
-    // 3. Message: isi chat berkutip dengan warna tim + multi-line ellipsis clamp otomatis
+    // Message body (2-line clamp)
     const msgWrap = doc.createElement('div')
     msgWrap.className = 'f1-radio-msg-wrap'
-
     const msgEl = doc.createElement('div')
     msgEl.className = 'f1-radio-msg'
-    msgEl.style.textAlign = msgAlign
-    const resolvedMsg = typeof theme.displayMessage === 'string'
-      ? stripMarker(theme.displayMessage).trim()
-      : stripMarker(item?.message || '').trim()
-    msgEl.textContent = resolvedMsg ? `"${resolvedMsg}"` : ''
-
-    // Hitung jumlah baris maksimum dari tinggi sisa kartu agar teks terpotong rapi dengan `...`.
-    const chromeHeightPx = cardFontSize * 5.65 + 4
-    const lineHeightPx = cardFontSize * 0.88 * 1.25
-    const estimatedLines = innerHeight > 0
-      ? Math.max(1, Math.floor((innerHeight - chromeHeightPx) / lineHeightPx))
-      : 4
-    msgEl.style.webkitLineClamp = String(estimatedLines)
-    msgEl.style.lineClamp = String(estimatedLines)
-
+    msgEl.textContent = resolvedMsg
+    msgEl.style.webkitLineClamp = '2'
+    msgEl.style.lineClamp = '2'
     msgWrap.appendChild(msgEl)
     card.appendChild(msgWrap)
-    target.replaceChildren(card)
 
-    // Refine line-clamp berdasarkan tinggi aktual DOM di browser (sekali per ganti chat, nol polling).
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        const avail = msgWrap.clientHeight
-        if (avail > 0) {
-          const computedLh = parseFloat(global.getComputedStyle?.(msgEl)?.lineHeight || '') || lineHeightPx
-          const actualLines = Math.max(1, Math.floor((avail + 2) / computedLh))
-          msgEl.style.webkitLineClamp = String(actualLines)
-          msgEl.style.lineClamp = String(actualLines)
-        }
-      })
-    }
+    // Bottom-right meta label
+    const metaEl = doc.createElement('div')
+    metaEl.className = 'f1-radio-meta'
+    metaEl.textContent = metaText
+    card.appendChild(metaEl)
+
+    slot.appendChild(card)
+    target.replaceChildren(slot)
 
     return theme
   }

@@ -181,7 +181,7 @@ function loadBrowserChatFormat() {
   return { dom, window, target: window.document.getElementById('target') }
 }
 
-test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan merender F1 Radio saat displayStyle=f1Radio', () => {
+test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan merender Tyhad 2027 CHAT RADIO saat displayStyle=f1Radio', () => {
   const { window, target } = loadBrowserChatFormat()
   const item = {
     platform: 'tiktok',
@@ -196,34 +196,42 @@ test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan me
   assert.ok(target.querySelector('.tt-chat-list--single'))
   assert.equal(target.querySelector('.f1-radio-card'), null)
 
-  // F1 Team Radio (driver match -> nomor 16 tampil, bukan avatar)
+  // Tyhad 2027 CHAT RADIO (driver match -> aksen tim, meta FER // #16, 0% logo platform/avatar)
   window.ChatFormat.renderChatList(target, [item], {
     mode: 'notif',
     displayStyle: 'f1Radio',
-    boxHeight: 320,
+    boxWidth: 560,
+    boxHeight: 260,
     fontSize: 24,
     f1Logos: { ferrari: '/f1-logos/ferrari.svg' },
   })
+  const slot = target.querySelector('.f1-radio-slot')
   const card = target.querySelector('.f1-radio-card')
+  assert.ok(slot)
   assert.ok(card)
   assert.equal(card.dataset.f1Team, 'ferrari')
-  assert.equal(card.querySelector('.f1-radio-number')?.textContent, '16')
+  assert.equal(card.dataset.f1DriverNumber, '16')
+  assert.equal(card.querySelector('.f1-radio-tab .f1-radio-label')?.textContent, 'CHAT RADIO')
+  assert.equal(card.querySelector('.f1-radio-author')?.textContent, 'Tifosi_Leclerc16')
+  assert.equal(card.querySelectorAll('.f1-radio-bar').length, 6)
+  assert.equal(card.querySelector('.f1-radio-msg')?.textContent, 'Must be the water!')
+  assert.equal(card.querySelector('.f1-radio-meta')?.textContent, 'FER // #16')
+  assert.equal(card.querySelector('.f1-radio-platform-icon'), null)
+  assert.equal(card.querySelector('.f1-radio-platform-tag'), null)
   assert.equal(card.querySelector('.f1-radio-avatar'), null)
-  assert.equal(card.querySelector('.f1-radio-logo')?.getAttribute('src'), '/f1-logos/ferrari.svg')
-  assert.equal(card.querySelector('.f1-radio-msg')?.textContent, '"Must be the water!"')
-  assert.ok(Number(card.querySelector('.f1-radio-msg')?.style.webkitLineClamp) >= 1)
 
   // Signature guard: panggilan kedua dengan data sama tidak me-replace node DOM
   window.ChatFormat.renderChatList(target, [item], {
     mode: 'notif',
     displayStyle: 'f1Radio',
-    boxHeight: 320,
+    boxWidth: 560,
+    boxHeight: 260,
     fontSize: 24,
     f1Logos: { ferrari: '/f1-logos/ferrari.svg' },
   })
-  assert.equal(target.querySelector('.f1-radio-card'), card)
+  assert.equal(target.querySelector('.f1-radio-slot'), slot)
 
-  // Team-only dengan avatar -> avatar tampil di slot kiri
+  // Team-only -> meta FER // RADIO
   window.ChatFormat.renderChatList(target, [{
     platform: 'youtube',
     author: 'ScuderiaJakarta',
@@ -232,13 +240,16 @@ test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan me
   }], {
     mode: 'notif',
     displayStyle: 'f1Radio',
+    boxWidth: 560,
     boxHeight: 260,
     fontSize: 22,
   })
-  assert.equal(target.querySelector('.f1-radio-number'), null)
-  assert.ok(target.querySelector('.f1-radio-avatar img'))
+  assert.equal(target.querySelector('.f1-radio-card')?.dataset.f1Team, 'ferrari')
+  assert.equal(target.querySelector('.f1-radio-card')?.dataset.f1DriverNumber, undefined)
+  assert.equal(target.querySelector('.f1-radio-meta')?.textContent, 'FER // RADIO')
+  assert.equal(target.querySelector('.f1-radio-avatar'), null)
 
-  // Netral tanpa avatar -> kode tim F1 tampil di slot kiri
+  // Netral -> aksen default Acid Lime #B8E62E dan meta LIVE CHAT
   window.ChatFormat.renderChatList(target, [{
     platform: 'tiktok',
     author: 'PenontonBiasa',
@@ -246,11 +257,13 @@ test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan me
   }], {
     mode: 'notif',
     displayStyle: 'f1Radio',
-    boxHeight: 145,
+    boxWidth: 560,
+    boxHeight: 260,
     fontSize: 32,
   })
   assert.equal(target.querySelector('.f1-radio-card')?.dataset.f1Team, 'f1')
-  assert.equal(target.querySelector('.f1-radio-abbr')?.textContent, 'F1')
+  assert.equal(target.querySelector('.f1-radio-card')?.style.getPropertyValue('--f1-primary'), '#B8E62E')
+  assert.equal(target.querySelector('.f1-radio-meta')?.textContent, 'LIVE CHAT')
 
   // Command !12 keren anto -> Mercedes #12 dengan teks bersih "keren anto"
   window.ChatFormat.renderChatList(target, [{
@@ -260,12 +273,14 @@ test('ChatFormat.renderChatList mempertahankan TikTok Live secara default dan me
   }], {
     mode: 'notif',
     displayStyle: 'f1Radio',
-    boxHeight: 280,
+    boxWidth: 560,
+    boxHeight: 260,
     fontSize: 24,
   })
   assert.equal(target.querySelector('.f1-radio-card')?.dataset.f1Team, 'mercedes')
-  assert.equal(target.querySelector('.f1-radio-number')?.textContent, '12')
-  assert.equal(target.querySelector('.f1-radio-msg')?.textContent, '"keren anto"')
+  assert.equal(target.querySelector('.f1-radio-card')?.dataset.f1DriverNumber, '12')
+  assert.equal(target.querySelector('.f1-radio-msg')?.textContent, 'keren anto')
+  assert.equal(target.querySelector('.f1-radio-meta')?.textContent, 'MER // #12')
 })
 
 test('ChatFormat.renderChatList merender kartu YouTube Gaming saat displayStyle=ytGaming dengan role, badge, clamp & signature guard', () => {

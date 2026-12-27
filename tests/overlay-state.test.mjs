@@ -588,7 +588,7 @@ test('asset lokal: HTML bebas CDN eksternal dan seluruh file font lokal tersedia
   }
   const fontsCss = fs.readFileSync(path.join(root, 'public/fonts.css'), 'utf8')
   assert.equal(/https?:\/\//.test(fontsCss), false, 'fonts.css tidak boleh memuat URL eksternal')
-  for (const family of ['Anton', 'Racing Sans One', 'Titillium Web', 'Manrope', 'JetBrains Mono']) {
+  for (const family of ['Anton', 'Archivo', 'Racing Sans One', 'Titillium Web', 'Manrope', 'JetBrains Mono']) {
     assert.ok(fontsCss.includes(family), `fonts.css harus memuat ${family}`)
   }
   const refs = [...fontsCss.matchAll(/url\((\/fonts\/[^)]+\.woff2)\)/g)].map(m => m[1])

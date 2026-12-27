@@ -51,7 +51,7 @@ Halaman `/control` untuk mengubah Counter, Event State, Timer, dan Text secara l
 - 🛡️ **Logging Otomatis & Crash Guard**: Error, crash tak terduga, koneksi platform, transisi Tebak Podium, dan heartbeat 5 menit dicatat otomatis ke `logs/liveoverlay-YYYY-MM-DD.log` dengan auto-prune **14 hari** dan batas **2 MB/hari**.
 - 🔄 **Real-Time Auto Sync**: Overlay otomatis mendeteksi perubahan dari editor tanpa perlu refresh OBS Browser Source.
 - 🔒 **Local Binding & Secure**: Server secara default hanya terikat ke `127.0.0.1` (localhost).
-- 📦 **Tailwind CSS, GSAP & Font Lokal**: CSS Tailwind (`public/styles.css`), GSAP (`/vendor/gsap.min.js`), dan 5 font lokal (`public/fonts.css` + `public/fonts/`) disajikan langsung dari server lokal — editor, overlay, dan Control Panel tetap berjalan penuh tanpa koneksi internet/CDN.
+- 📦 **Tailwind CSS, GSAP & Font Lokal**: CSS Tailwind (`public/styles.css`), GSAP (`/vendor/gsap.min.js`), dan 6 font lokal (`public/fonts.css` + `public/fonts/`) disajikan langsung dari server lokal — editor, overlay, dan Control Panel tetap berjalan penuh tanpa koneksi internet/CDN.
 
 ---
 

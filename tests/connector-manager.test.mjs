@@ -159,6 +159,33 @@ test('connector manager runs TikTok, YouTube, and Twitch concurrently and indepe
     })
     assert.equal(hub.since(0).items.some((it) => it.id === 'tw_1'), false)
 
+    // Toggling TikTok via applyConfig must NOT restart already-live YouTube or Twitch
+    const prevFakeTwitch = fakeTwitch
+    const prevYtChatCalls = youtubeChatCalls
+    manager.applyConfig({
+      version: 2,
+      tiktok: { enabled: false, username: 'streamer_tt' },
+      youtube: {
+        enabled: true,
+        mode: 'api',
+        target: 'vid12345678',
+        apiKey: 'yt_key',
+        videoId: 'vid12345678',
+        channelId: '',
+        apiPollIntervalMs: 7000,
+        autoFallbackToApi: true,
+      },
+      twitch: { enabled: true, channel: 'streamer_tw' },
+      stats: { pollIntervalMs: 60000 },
+      notif: { displayMs: 4000, gapMs: 600, maxQueue: 20 },
+      chatFormat: { tiktokTag: '[TT]', youtubeTag: '[YT]', twitchTag: '[TW]', hidePlatformTags: false },
+      archive: { enabled: true },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.equal(fakeTwitch, prevFakeTwitch, 'Twitch socket must not be recreated when config is unchanged')
+    assert.equal(prevFakeTwitch.closed, false)
+    assert.equal(youtubeChatCalls, prevYtChatCalls, 'YouTube connector must not re-poll/restart when config is unchanged')
+
     // Stop TikTok: YouTube & Twitch remain active
     manager.stopPlatform('tiktok')
     assert.equal(fakeTikTok.disconnected, true)

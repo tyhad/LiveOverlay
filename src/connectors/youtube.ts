@@ -7,7 +7,11 @@ import type {
   PlatformStatus,
 } from '../chat-types'
 import { logError, logInfo } from '../error-log'
-import { fetchInnerTubeLiveChat, parseInnerTubeActions } from './youtube-innertube'
+import {
+  fetchInnerTubeLiveChat,
+  parseInnerTubeActions,
+  type InnerTubeContinuationType,
+} from './youtube-innertube'
 import { fetchYouTubeLivePageAnonymous, parseYouTubeTarget, type YouTubeTarget } from './youtube-target'
 
 export type YouTubeMode = 'innertube' | 'api'
@@ -59,7 +63,13 @@ export interface YouTubeConnectorOptions {
 }
 
 const INNERTUBE_FALLBACK_THRESHOLD = 3
-const INITIAL_STALE_WINDOW_MS = 10_000
+const INITIAL_STALE_WINDOW_MS = 15_000
+const ALL_CHAT_SWITCH_DELAY_MS = 200
+const INVALIDATION_ACTIVE_POLL_MS = 1_200
+const INVALIDATION_IDLE_POLL_MS = 1_500
+const INVALIDATION_QUIET_POLL_MS = 2_000
+const INVALIDATION_SLEEP_POLL_MS = 2_500
+const TIMED_MAX_POLL_MS = 5_000
 const DEFAULT_API_POLL_MS = 7_000
 const MIN_API_POLL_MS = 5_000
 const MAX_API_POLL_MS = 60_000
@@ -95,6 +105,8 @@ export class YouTubeConnector {
   private itApiKey: string | null = null
   private itClientVersion = '2.20260101.01.00'
   private itContinuation: string | null = null
+  private itSwitchedToAllChat = false
+  private itEmptyPolls = 0
   private itInitialBatchPending = true
   private itConnectStartedAt = 0
   private itConsecutiveErrors = 0
@@ -215,6 +227,8 @@ export class YouTubeConnector {
     this.statsBackoffAttempt = 0
     this.itConsecutiveErrors = 0
     this.itContinuation = null
+    this.itSwitchedToAllChat = false
+    this.itEmptyPolls = 0
     this.itApiKey = null
     this.itInitialBatchPending = true
     this.itConnectStartedAt = this.now()
@@ -248,6 +262,8 @@ export class YouTubeConnector {
     this.statsBackoffAttempt = 0
     this.itConsecutiveErrors = 0
     this.itContinuation = null
+    this.itSwitchedToAllChat = false
+    this.itEmptyPolls = 0
     this.itApiKey = null
   }
 
@@ -317,6 +333,8 @@ export class YouTubeConnector {
       this.itApiKey = info.apiKey
       this.itClientVersion = info.clientVersion
       this.itContinuation = info.initialContinuation
+      this.itSwitchedToAllChat = false
+      this.itEmptyPolls = 0
       this.itInitialBatchPending = true
       this.itConnectStartedAt = this.now()
 
@@ -352,6 +370,7 @@ export class YouTubeConnector {
       this.status.lastError = msg
       this.statsBackoffAttempt++
       this.itConsecutiveErrors++
+      logError('youtube.innertube.bootstrap', err, { videoId: this.cachedVideoId, attempt: this.itConsecutiveErrors })
 
       if (this.itConsecutiveErrors >= INNERTUBE_FALLBACK_THRESHOLD && this.switchToApiFallback(gen, msg)) {
         return
@@ -377,17 +396,8 @@ export class YouTubeConnector {
       if (gen !== this.generation || !this.status.enabled || this.activeMode !== 'innertube') return
 
       if (!info.isLive) {
-        this.status.isLive = false
-        this.status.viewerCount = 0
-        this.itContinuation = null
-        Promise.resolve(this.options.onStats?.({ isLive: false })).catch((err) => {
-          logError('youtube.onStats', err, { videoId: this.cachedVideoId })
-        })
-        this.stopTimers()
-        this.statsTimer = this.schedule(() => {
-          this.statsTimer = null
-          void this.runInnerTubeBootstrap(gen)
-        }, nextDelay)
+        // Anonymous HTML fetches occasionally hit LOGIN_REQUIRED; do NOT tear down
+        // a healthy chat loop from stats refresh. Chat loop detects real stream end.
         return
       }
 
@@ -416,6 +426,20 @@ export class YouTubeConnector {
         void this.runInnerTubeStatsRefresh(gen)
       }, nextDelay)
     }
+  }
+
+  private computeInnerTubePollDelay(contType: InnerTubeContinuationType, timeoutMs: number | null): number {
+    if (contType === 'invalidation') {
+      const target = this.itEmptyPolls === 0
+        ? INVALIDATION_ACTIVE_POLL_MS
+        : this.itEmptyPolls <= 2
+          ? INVALIDATION_IDLE_POLL_MS
+          : this.itEmptyPolls === 3
+            ? INVALIDATION_QUIET_POLL_MS
+            : INVALIDATION_SLEEP_POLL_MS
+      return timeoutMs !== null ? Math.min(target, Math.max(1_000, timeoutMs)) : target
+    }
+    return Math.max(1_000, Math.min(TIMED_MAX_POLL_MS, timeoutMs ?? 3_000))
   }
 
   private async runInnerTubeChatLoop(gen: number): Promise<void> {
@@ -472,14 +496,26 @@ export class YouTubeConnector {
         return
       }
 
-      this.itContinuation = parsed.nextContinuation
-      nextDelay = Math.max(1_000, parsed.timeoutMs ?? 3_000)
+      this.itEmptyPolls = parsed.chats.length > 0 ? 0 : this.itEmptyPolls + 1
+
+      if (!this.itSwitchedToAllChat && parsed.allChatContinuation) {
+        this.itSwitchedToAllChat = true
+        this.itContinuation = parsed.allChatContinuation
+        // Treat the All-Chat reload response as an initial batch too so older
+        // messages hidden by Top Chat before connect time do not flood the overlay.
+        this.itInitialBatchPending = true
+        nextDelay = ALL_CHAT_SWITCH_DELAY_MS
+      } else {
+        this.itContinuation = parsed.nextContinuation
+        nextDelay = this.computeInnerTubePollDelay(parsed.continuationType, parsed.timeoutMs)
+      }
     } catch (err) {
       if (gen !== this.generation || !this.status.enabled || this.activeMode !== 'innertube') return
       const msg = err instanceof Error ? err.message : String(err)
       this.status.lastError = msg
       this.chatBackoffAttempt++
       this.itConsecutiveErrors++
+      logError('youtube.innertube.chat', err, { videoId: this.cachedVideoId, attempt: this.itConsecutiveErrors })
 
       if (this.itConsecutiveErrors >= INNERTUBE_FALLBACK_THRESHOLD && this.switchToApiFallback(gen, msg)) {
         return

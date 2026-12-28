@@ -306,6 +306,307 @@ test('youtube auto-fallback runs ONLY when apiKey is populated, never requires a
   }
 })
 
+test('youtube innertube bootstraps from continuations[0], switches once to allChatContinuation, deduplicates, and filters stale reload backlog', async () => {
+  const chats = []
+  const sentContinuations = []
+  const timers = []
+  const nowMs = 1_700_000_200_000
+  const stubToken = '0ofMyAMWGgAwAYIBDAgBGAAgACgBMAA4AKgBAQ%3D%3D'
+  const allChatToken = 'ALL_CHAT_RELOAD_TOKEN_' + 'z'.repeat(60)
+
+  const fakeHtml = `
+    <script>
+      ytcfg.set({"INNERTUBE_API_KEY":"pub_it_key","INNERTUBE_CLIENT_VERSION":"2.20261201.00.00"});
+      var ytInitialPlayerResponse = {"videoDetails":{"videoId":"vidSW123456","title":"Live Switch","author":"F1 Ch","channelId":"UC_CH","isLive":true}};
+      var ytInitialData = {"contents":{"twoColumnWatchNextResults":{"conversationBar":{"liveChatRenderer":{"header":{"liveChatHeaderRenderer":{"viewSelector":{"sortFilterSubMenuRenderer":{"subMenuItems":[{"title":"Top chat","continuation":{"reloadContinuationData":{"continuation":"${stubToken}"}}},{"title":"Live chat","continuation":{"reloadContinuationData":{"continuation":"${stubToken}"}}}]}}}},"continuations":[{"reloadContinuationData":{"continuation":"CONT_WATCH_RELOAD"}}]}}}}}
+    </script>
+  `
+
+  const fakeFetch = async (url, init) => {
+    const u = String(url)
+    if (u.includes('youtube.com/watch?v=vidSW123456')) {
+      return { ok: true, status: 200, text: async () => fakeHtml }
+    }
+    if (u.includes('/youtubei/v1/live_chat/get_live_chat')) {
+      const body = JSON.parse(init.body)
+      sentContinuations.push(body.continuation)
+      if (body.continuation === 'CONT_WATCH_RELOAD') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            continuationContents: {
+              liveChatContinuation: {
+                header: {
+                  liveChatHeaderRenderer: {
+                    viewSelector: {
+                      sortFilterSubMenuRenderer: {
+                        subMenuItems: [
+                          { title: 'Top chat', selected: true, continuation: { reloadContinuationData: { continuation: 'TOP_' + 't'.repeat(60) } } },
+                          { title: 'Live chat', selected: false, continuation: { reloadContinuationData: { continuation: allChatToken } } },
+                        ],
+                      },
+                    },
+                  },
+                },
+                continuations: [{ timedContinuationData: { continuation: 'CONT_TOP_2', timeoutMs: 5000 } }],
+                actions: [
+                  {
+                    addChatItemAction: {
+                      item: {
+                        liveChatTextMessageRenderer: {
+                          id: 'stale_old_1',
+                          authorName: { simpleText: 'OldUser' },
+                          timestampUsec: String((nowMs - 60_000) * 1000),
+                          message: { runs: [{ text: 'Stale top chat' }] },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    addChatItemAction: {
+                      item: {
+                        liveChatTextMessageRenderer: {
+                          id: 'fresh_top_1',
+                          authorName: { simpleText: 'TopUser' },
+                          timestampUsec: String(nowMs * 1000),
+                          message: { runs: [{ text: 'Fresh top chat' }] },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        }
+      }
+      if (body.continuation === allChatToken) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            continuationContents: {
+              liveChatContinuation: {
+                header: {
+                  liveChatHeaderRenderer: {
+                    viewSelector: {
+                      sortFilterSubMenuRenderer: {
+                        subMenuItems: [
+                          { title: 'Top chat', selected: false, continuation: { reloadContinuationData: { continuation: 'TOP_' + 't'.repeat(60) } } },
+                          { title: 'Live chat', selected: true, continuation: { reloadContinuationData: { continuation: allChatToken } } },
+                        ],
+                      },
+                    },
+                  },
+                },
+                continuations: [{ timedContinuationData: { continuation: 'CONT_ALL_3', timeoutMs: 4000 } }],
+                actions: [
+                  {
+                    addChatItemAction: {
+                      item: {
+                        liveChatTextMessageRenderer: {
+                          id: 'fresh_top_1',
+                          authorName: { simpleText: 'TopUser' },
+                          timestampUsec: String(nowMs * 1000),
+                          message: { runs: [{ text: 'Fresh top chat' }] },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    addChatItemAction: {
+                      item: {
+                        liveChatTextMessageRenderer: {
+                          id: 'stale_filtered_old',
+                          authorName: { simpleText: 'OldFiltered' },
+                          timestampUsec: String((nowMs - 45_000) * 1000),
+                          message: { runs: [{ text: 'Old hidden msg' }] },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    addChatItemAction: {
+                      item: {
+                        liveChatTextMessageRenderer: {
+                          id: 'fresh_all_2',
+                          authorName: { simpleText: 'AllUser' },
+                          timestampUsec: String(nowMs * 1000),
+                          message: { runs: [{ text: 'Fresh all chat!' }] },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+        }
+      }
+      if (body.continuation === 'CONT_ALL_3') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            continuationContents: {
+              liveChatContinuation: {
+                continuations: [{ timedContinuationData: { continuation: 'CONT_ALL_4', timeoutMs: 4000 } }],
+                actions: [],
+              },
+            },
+          }),
+        }
+      }
+    }
+    return { ok: false, status: 404, text: async () => 'Not found' }
+  }
+
+  const connector = new YouTubeConnector({
+    onChat: (c) => chats.push(c),
+    fetchFn: fakeFetch,
+    now: () => nowMs,
+    setTimeout: (fn, ms) => {
+      const entry = { fn, ms, canceled: false }
+      timers.push(entry)
+      return entry
+    },
+    clearTimeout: (entry) => {
+      if (entry) entry.canceled = true
+    },
+  })
+
+  try {
+    connector.start({ target: 'vidSW123456', apiKey: '' })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    // Trigger poll 2 (allChatToken)
+    const poll2 = timers.find((t) => !t.canceled && t.ms <= 2000)
+    assert.ok(poll2, 'Expected short <=2000ms timer to switch to allChatContinuation')
+    poll2.canceled = true
+    poll2.fn()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    // Trigger poll 3 (CONT_ALL_3)
+    const poll3 = timers.find((t) => !t.canceled && t.ms === 4000)
+    assert.ok(poll3, 'Expected 4000ms timer for CONT_ALL_3')
+    poll3.canceled = true
+    poll3.fn()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    assert.deepEqual(sentContinuations, ['CONT_WATCH_RELOAD', allChatToken, 'CONT_ALL_3'])
+    assert.deepEqual(chats.map((c) => c.id), ['fresh_top_1', 'fresh_all_2'])
+    assert.equal(connector.getStatus().lastError, null)
+  } finally {
+    connector.stop()
+  }
+})
+
+test('youtube innertube uses adaptive fast polling on invalidationContinuationData and ignores LOGIN_REQUIRED stats refresh glitches', async () => {
+  const chats = []
+  const chatDelays = []
+  const timers = []
+  const nowMs = 1_700_000_300_000
+  let htmlCalls = 0
+  let pollCount = 0
+
+  const liveHtml = `
+    <script>
+      ytcfg.set({"INNERTUBE_API_KEY":"pub_it_key","INNERTUBE_CLIENT_VERSION":"2.20261222.00.00"});
+      var ytInitialPlayerResponse = {"videoDetails":{"videoId":"vidAD123456","title":"Adaptive","author":"Ch","channelId":"UC_CH","isLive":true}};
+      var ytInitialData = {"contents":{"twoColumnWatchNextResults":{"conversationBar":{"liveChatRenderer":{"continuations":[{"reloadContinuationData":{"continuation":"CONT_BOOT"}}]}}}}}
+    </script>
+  `
+  const glitchHtml = `<script>var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};</script>`
+
+  const fakeFetch = async (url) => {
+    const u = String(url)
+    if (u.includes('youtube.com/watch?v=vidAD123456')) {
+      htmlCalls++
+      return { ok: true, status: 200, text: async () => (htmlCalls === 1 ? liveHtml : glitchHtml) }
+    }
+    if (u.includes('/youtubei/v1/live_chat/get_live_chat')) {
+      pollCount++
+      const actions = pollCount === 1
+        ? [{
+          addChatItemAction: {
+            item: {
+              liveChatTextMessageRenderer: {
+                id: 'fast_1',
+                authorName: { simpleText: 'FastUser' },
+                timestampUsec: String(nowMs * 1000),
+                message: { runs: [{ text: 'First fast chat' }] },
+              },
+            },
+          },
+        }]
+        : []
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          continuationContents: {
+            liveChatContinuation: {
+              continuations: [{ invalidationContinuationData: { continuation: `CONT_${pollCount}`, timeoutMs: 10000 } }],
+              actions,
+            },
+          },
+        }),
+      }
+    }
+    return { ok: false, status: 404, text: async () => 'Not found' }
+  }
+
+  const connector = new YouTubeConnector({
+    onChat: (c) => chats.push(c),
+    fetchFn: fakeFetch,
+    now: () => nowMs,
+    setTimeout: (fn, ms) => {
+      const entry = { fn, ms, canceled: false }
+      timers.push(entry)
+      return entry
+    },
+    clearTimeout: (entry) => {
+      if (entry) entry.canceled = true
+    },
+  })
+
+  try {
+    connector.start({ target: 'vidAD123456', apiKey: '', pollIntervalMs: 10000 })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    // Run 4 more chat polls and record scheduled delays
+    for (let i = 0; i < 4; i++) {
+      const chatTimer = timers.find((t) => !t.canceled && t.ms < 10000)
+      assert.ok(chatTimer, `Expected fast (<10000ms) chat timer on iteration ${i}`)
+      chatDelays.push(chatTimer.ms)
+      chatTimer.canceled = true
+      chatTimer.fn()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const lastChatTimer = timers.find((t) => !t.canceled && t.ms < 10000)
+    assert.ok(lastChatTimer, 'Expected 5th fast chat timer')
+    chatDelays.push(lastChatTimer.ms)
+
+    assert.deepEqual(chatDelays, [1200, 1500, 1500, 2000, 2500])
+
+    // Trigger stats refresh that returns LOGIN_REQUIRED / isLive:false
+    const statsTimer = timers.find((t) => !t.canceled && t.ms === 10000)
+    assert.ok(statsTimer, 'Expected stats refresh timer')
+    statsTimer.canceled = true
+    statsTimer.fn()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    // Chat loop MUST remain alive & isLive must stay true
+    assert.equal(connector.getStatus().isLive, true)
+    assert.equal(connector.getStatus().running, true)
+    assert.equal(lastChatTimer.canceled, false)
+    assert.equal(chats.length, 1)
+  } finally {
+    connector.stop()
+  }
+})
+
 test('youtube api mode handles 403 quota error gracefully without crashing', async () => {
   const fakeFetch = async () => ({
     ok: false,

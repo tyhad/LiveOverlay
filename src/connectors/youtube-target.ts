@@ -109,7 +109,7 @@ export function targetToLivePageUrl(target: YouTubeTarget): string {
   if (target.kind === 'channel') {
     return `https://www.youtube.com/channel/${encodeURIComponent(target.channelId)}/live`
   }
-  return `https://www.youtube.com/${encodeURIComponent(target.handle)}/live`
+  return `https://www.youtube.com/@${encodeURIComponent(target.handle.replace(/^@+/, ''))}/live`
 }
 
 /**
@@ -182,17 +182,8 @@ function parseCompactCount(raw: unknown): number | null {
 function pickContinuationFromLiveChatRenderer(renderer: any): string | null {
   if (!renderer || typeof renderer !== 'object') return null
 
-  // Prefer "Live chat" (all messages) over "Top chat" (algorithmically filtered)
-  const subMenuItems = renderer?.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems
-  if (Array.isArray(subMenuItems) && subMenuItems.length > 0) {
-    const liveChatItem = subMenuItems.find((item: any) => /live chat/i.test(String(item?.title || '')))
-      || (subMenuItems.length > 1 ? subMenuItems[1] : subMenuItems[0])
-    const contToken = liveChatItem?.continuation?.reloadContinuationData?.continuation
-      || liveChatItem?.continuation?.timedContinuationData?.continuation
-      || liveChatItem?.continuation?.invalidationContinuationData?.continuation
-    if (typeof contToken === 'string' && contToken) return contToken
-  }
-
+  // Primary: renderer.continuations[0] holds the real video-bound token on /watch & /live HTML.
+  // viewSelector.subMenuItems on /watch often holds 44-char stub tokens that return HTTP 400.
   const continuations = renderer?.continuations
   if (Array.isArray(continuations) && continuations.length > 0) {
     const c = continuations[0]
@@ -200,6 +191,17 @@ function pickContinuationFromLiveChatRenderer(renderer: any): string | null {
       || c?.timedContinuationData?.continuation
       || c?.invalidationContinuationData?.continuation
     if (typeof token === 'string' && token) return token
+  }
+
+  // Fallback only when continuations is absent: accept only full-length (>60 char) tokens.
+  const subMenuItems = renderer?.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems
+  if (Array.isArray(subMenuItems) && subMenuItems.length > 0) {
+    const liveChatItem = subMenuItems.find((item: any) => /live chat/i.test(String(item?.title || '')))
+      || (subMenuItems.length > 1 ? subMenuItems[1] : subMenuItems[0])
+    const contToken = liveChatItem?.continuation?.reloadContinuationData?.continuation
+      || liveChatItem?.continuation?.timedContinuationData?.continuation
+      || liveChatItem?.continuation?.invalidationContinuationData?.continuation
+    if (typeof contToken === 'string' && contToken.length > 60) return contToken
   }
   return null
 }
@@ -247,6 +249,78 @@ function extractLikeCountFromData(initialData: any): number | null {
   return null
 }
 
+function extractTextRunOrSimple(obj: any): string | null {
+  if (typeof obj === 'string') {
+    const trimmed = obj.trim()
+    return trimmed || null
+  }
+  if (!obj || typeof obj !== 'object') return null
+  if (typeof obj.simpleText === 'string') {
+    const trimmed = obj.simpleText.trim()
+    return trimmed || null
+  }
+  if (Array.isArray(obj.runs)) {
+    const joined = obj.runs.map((r: any) => (typeof r?.text === 'string' ? r.text : '')).join('').trim()
+    return joined || null
+  }
+  return null
+}
+
+function extractWatchMetadataFromData(initialData: any): {
+  isLiveFromViewCount: boolean
+  title: string | null
+  channelTitle: string | null
+  channelId: string | null
+} {
+  let isLiveFromViewCount = false
+  let title: string | null = null
+  let channelTitle: string | null = null
+  let channelId: string | null = null
+
+  const contents = initialData?.contents?.twoColumnWatchNextResults?.results?.results?.contents
+  if (!Array.isArray(contents)) {
+    return { isLiveFromViewCount, title, channelTitle, channelId }
+  }
+  for (const entry of contents) {
+    const primary = entry?.videoPrimaryInfoRenderer
+    if (primary) {
+      if (primary?.viewCount?.videoViewCountRenderer?.isLive === true) {
+        isLiveFromViewCount = true
+      }
+      if (!title) {
+        title = extractTextRunOrSimple(primary?.title)
+      }
+    }
+    const owner = entry?.videoSecondaryInfoRenderer?.owner?.videoOwnerRenderer
+    if (owner) {
+      if (!channelTitle) {
+        channelTitle = extractTextRunOrSimple(owner?.title)
+      }
+      const browseId = owner?.navigationEndpoint?.browseEndpoint?.browseId
+      if (!channelId && typeof browseId === 'string' && CHANNEL_ID_RE.test(browseId)) {
+        channelId = browseId
+      }
+    }
+  }
+  return { isLiveFromViewCount, title, channelTitle, channelId }
+}
+
+function extractFallbackVideoId(html: string, initialData: any): string | null {
+  const endpointId = initialData?.currentVideoEndpoint?.watchEndpoint?.videoId
+  if (typeof endpointId === 'string' && VIDEO_ID_RE.test(endpointId)) {
+    return endpointId
+  }
+  const canonicalMatch = html.match(/<link rel="canonical" href="[^"]*(?:watch\?v=|\/live\/)([a-zA-Z0-9_-]{11})/i)
+  if (canonicalMatch?.[1] && VIDEO_ID_RE.test(canonicalMatch[1])) {
+    return canonicalMatch[1]
+  }
+  const ogUrlMatch = html.match(/<meta property="og:url" content="[^"]*(?:watch\?v=|\/live\/)([a-zA-Z0-9_-]{11})/i)
+  if (ogUrlMatch?.[1] && VIDEO_ID_RE.test(ogUrlMatch[1])) {
+    return ogUrlMatch[1]
+  }
+  return null
+}
+
 export function parseYouTubeLivePageHtml(html: string): YouTubeLivePageInfo {
   const apiKeyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/)
   const clientVersionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/)
@@ -266,16 +340,31 @@ export function parseYouTubeLivePageHtml(html: string): YouTubeLivePageInfo {
   const microformat = playerResponse?.microformat?.playerMicroformatRenderer || {}
   const liveDetails = microformat?.liveBroadcastDetails || {}
 
-  const videoId = typeof videoDetails.videoId === 'string' && VIDEO_ID_RE.test(videoDetails.videoId)
-    ? videoDetails.videoId
-    : null
-  const isLiveContent = Boolean(videoDetails.isLiveContent || videoDetails.isLive || liveDetails.isLiveNow)
-  const isUpcoming = Boolean(videoDetails.isUpcoming)
-  const isLiveNow = Boolean(liveDetails.isLiveNow ?? videoDetails.isLive ?? (isLiveContent && !isUpcoming && !liveDetails.endTimestamp))
-
   const liveChatRenderer = initialData?.contents?.twoColumnWatchNextResults?.conversationBar?.liveChatRenderer
   const liveChatDisabled = Boolean(initialData?.contents?.twoColumnWatchNextResults?.conversationBar?.conversationBarRenderer?.availabilityMessage)
   const initialContinuation = pickContinuationFromLiveChatRenderer(liveChatRenderer)
+  const watchMeta = extractWatchMetadataFromData(initialData)
+
+  const hasPlayerDetails = typeof videoDetails.videoId === 'string' && VIDEO_ID_RE.test(videoDetails.videoId)
+  const videoId = hasPlayerDetails
+    ? videoDetails.videoId
+    : extractFallbackVideoId(html, initialData)
+  const isLiveContent = Boolean(videoDetails.isLiveContent || videoDetails.isLive || liveDetails.isLiveNow)
+  const isUpcoming = Boolean(videoDetails.isUpcoming)
+  const hasActiveLiveChat = Boolean(liveChatRenderer && !liveChatRenderer.isReplay && initialContinuation)
+
+  let isLiveNow: boolean
+  if (liveDetails.isLiveNow === true || videoDetails.isLive === true) {
+    isLiveNow = true
+  } else if (liveDetails.isLiveNow === false || videoDetails.isLive === false || Boolean(liveDetails.endTimestamp) || isUpcoming) {
+    isLiveNow = false
+  } else if (!hasPlayerDetails) {
+    // Anonymous GET sometimes gets playabilityStatus=LOGIN_REQUIRED (empty videoDetails)
+    // while ytInitialData still contains live view count and active liveChatRenderer.
+    isLiveNow = Boolean(watchMeta.isLiveFromViewCount || hasActiveLiveChat)
+  } else {
+    isLiveNow = Boolean(isLiveContent && !isUpcoming && !liveDetails.endTimestamp)
+  }
 
   const viewerCount = extractViewerCountFromData(initialData)
   const likeCount = extractLikeCountFromData(initialData)
@@ -286,9 +375,15 @@ export function parseYouTubeLivePageHtml(html: string): YouTubeLivePageInfo {
     videoId,
     isLive: isLiveNow,
     isUpcoming,
-    channelId: typeof videoDetails.channelId === 'string' ? videoDetails.channelId : null,
-    channelTitle: typeof videoDetails.author === 'string' ? videoDetails.author : null,
-    title: typeof videoDetails.title === 'string' ? videoDetails.title : null,
+    channelId: typeof videoDetails.channelId === 'string' && videoDetails.channelId
+      ? videoDetails.channelId
+      : watchMeta.channelId,
+    channelTitle: typeof videoDetails.author === 'string' && videoDetails.author
+      ? videoDetails.author
+      : watchMeta.channelTitle,
+    title: typeof videoDetails.title === 'string' && videoDetails.title
+      ? videoDetails.title
+      : watchMeta.title,
     viewerCount,
     likeCount,
     initialContinuation,

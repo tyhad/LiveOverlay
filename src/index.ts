@@ -169,10 +169,11 @@ function getF1RadioKeywords(): F1RadioKeywordsConfig {
 }
 
 interface WsChatClient {
+  id: string
   send(data: string): unknown
 }
 
-const wsChatClients = new Set<WsChatClient>()
+const wsChatClients = new Map<string, WsChatClient>()
 const VALID_CHAT_EVENT_KINDS = new Set<ChatEventKind>([
   'chat', 'superchat', 'sticker', 'membership', 'gift', 'bits', 'raid', 'announcement',
 ])
@@ -196,11 +197,11 @@ function buildChatFeedPayload(since = 0, limit = 200, modVersion?: number) {
 function broadcastChatPayload(payload: Record<string, unknown>): void {
   if (wsChatClients.size === 0) return
   const encoded = JSON.stringify(payload)
-  for (const client of wsChatClients) {
+  for (const [id, client] of wsChatClients.entries()) {
     try {
       client.send(encoded)
     } catch {
-      wsChatClients.delete(client)
+      wsChatClients.delete(id)
     }
   }
 }
@@ -1106,14 +1107,14 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
   .get('/api/chat/status', () => getAllPlatformStatuses())
   .ws('/ws/chat', {
     open(ws) {
-      wsChatClients.add(ws)
+      wsChatClients.set(ws.id, ws)
       ws.send(JSON.stringify({
         type: 'snapshot',
         ...buildChatFeedPayload(0, 200),
       }))
     },
     close(ws) {
-      wsChatClients.delete(ws)
+      wsChatClients.delete(ws.id)
     },
     message(ws, raw) {
       if (raw === 'ping' || (raw && typeof raw === 'object' && (raw as any).type === 'ping')) {

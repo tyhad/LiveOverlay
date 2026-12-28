@@ -21,9 +21,11 @@ test('parseYouTubeTarget accepts handles, video IDs, channel IDs, and URLs', () 
   assert.equal(parseYouTubeTarget('   '), null)
 })
 
-test('fetchYouTubeLivePageAnonymous enforces credentials:omit, strips cookies, and prefers Live chat over Top chat', async () => {
+test('fetchYouTubeLivePageAnonymous enforces credentials:omit, strips cookies, and prefers continuations[0] over stub viewSelector tokens', async () => {
   let capturedInit = null
   let capturedUrl = ''
+  const stubToken = '0ofMyAMWGgAwAYIBDAgBGAAgACgBMAA4AKgBAQ%3D%3D'
+  const realReloadToken = 'RELOAD_CONT_TOKEN_192'
   const fakeHtml = `
     <html><script>
       ytcfg.set({"INNERTUBE_API_KEY":"AIzaTestPublicKey","INNERTUBE_CLIENT_VERSION":"2.20261201.00.00"});
@@ -53,15 +55,15 @@ test('fetchYouTubeLivePageAnonymous enforces credentials:omit, strips cookies, a
                     "viewSelector": {
                       "sortFilterSubMenuRenderer": {
                         "subMenuItems": [
-                          { "title": "Top chat", "continuation": { "reloadContinuationData": { "continuation": "TOP_CHAT_TOKEN" } } },
-                          { "title": "Live chat", "continuation": { "reloadContinuationData": { "continuation": "ALL_LIVE_CHAT_TOKEN" } } }
+                          { "title": "Top chat", "continuation": { "reloadContinuationData": { "continuation": "${stubToken}" } } },
+                          { "title": "Live chat", "continuation": { "reloadContinuationData": { "continuation": "${stubToken}" } } }
                         ]
                       }
                     }
                   }
                 },
                 "continuations": [
-                  { "reloadContinuationData": { "continuation": "FALLBACK_TOKEN" } }
+                  { "reloadContinuationData": { "continuation": "${realReloadToken}" } }
                 ]
               }
             }
@@ -82,7 +84,7 @@ test('fetchYouTubeLivePageAnonymous enforces credentials:omit, strips cookies, a
   }
 
   const info = await fetchYouTubeLivePageAnonymous({ kind: 'handle', handle: '@F1StudioID' }, fakeFetch)
-  assert.equal(capturedUrl, 'https://www.youtube.com/%40F1StudioID/live')
+  assert.equal(capturedUrl, 'https://www.youtube.com/@F1StudioID/live')
   assert.equal(capturedInit.credentials, 'omit')
   assert.equal(capturedInit.cache, 'no-store')
   assert.equal(new Headers(capturedInit.headers).get('cookie'), null)
@@ -93,21 +95,109 @@ test('fetchYouTubeLivePageAnonymous enforces credentials:omit, strips cookies, a
   assert.equal(info.videoId, 'abcDEF12345')
   assert.equal(info.isLive, true)
   assert.equal(info.viewerCount, 1234)
-  assert.equal(info.initialContinuation, 'ALL_LIVE_CHAT_TOKEN')
+  assert.equal(info.initialContinuation, realReloadToken)
+
+  // When continuations is absent, reject 44-char stub tokens
+  const stubOnlyInfo = parseYouTubeLivePageHtml(`
+    <script>var ytInitialData = {"contents":{"twoColumnWatchNextResults":{"conversationBar":{"liveChatRenderer":{"header":{"liveChatHeaderRenderer":{"viewSelector":{"sortFilterSubMenuRenderer":{"subMenuItems":[{"title":"Top chat","continuation":{"reloadContinuationData":{"continuation":"${stubToken}"}}},{"title":"Live chat","continuation":{"reloadContinuationData":{"continuation":"${stubToken}"}}}]}}}}}}}}};</script>
+  `)
+  assert.equal(stubOnlyInfo.initialContinuation, null)
+
+  // When continuations is absent, allow a full-length (>60 char) Live chat fallback token
+  const longFallbackToken = 'FULL_LIVE_CHAT_TOKEN_' + 'x'.repeat(60)
+  const fallbackInfo = parseYouTubeLivePageHtml(`
+    <script>var ytInitialData = {"contents":{"twoColumnWatchNextResults":{"conversationBar":{"liveChatRenderer":{"header":{"liveChatHeaderRenderer":{"viewSelector":{"sortFilterSubMenuRenderer":{"subMenuItems":[{"title":"Top chat","continuation":{"reloadContinuationData":{"continuation":"${stubToken}"}}},{"title":"Live chat","continuation":{"reloadContinuationData":{"continuation":"${longFallbackToken}"}}}]}}}}}}}}};</script>
+  `)
+  assert.equal(fallbackInfo.initialContinuation, longFallbackToken)
 
   const offlineInfo = parseYouTubeLivePageHtml(
     '<script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"abcDEF12345","isLive":false,"isUpcoming":true}};</script>',
   )
   assert.equal(offlineInfo.isLive, false)
   assert.equal(offlineInfo.isUpcoming, true)
+
+  // LOGIN_REQUIRED HTML: empty videoDetails, intact ytInitialData
+  const loginRequiredInfo = parseYouTubeLivePageHtml(`
+    <html><head><link rel="canonical" href="https://www.youtube.com/watch?v=sigLIVE1234" /></head><script>
+      ytcfg.set({"INNERTUBE_API_KEY":"pub_key","INNERTUBE_CLIENT_VERSION":"2.20261222.00.00"});
+      var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you're not a bot"}};
+      var ytInitialData = {
+        "currentVideoEndpoint": { "watchEndpoint": { "videoId": "sigLIVE1234" } },
+        "contents": {
+          "twoColumnWatchNextResults": {
+            "results": {
+              "results": {
+                "contents": [
+                  {
+                    "videoPrimaryInfoRenderer": {
+                      "title": { "runs": [{ "text": "F1 Watchalong Live" }] },
+                      "viewCount": { "videoViewCountRenderer": { "isLive": true, "viewCount": { "runs": [{ "text": "456" }] } } }
+                    }
+                  },
+                  {
+                    "videoSecondaryInfoRenderer": {
+                      "owner": {
+                        "videoOwnerRenderer": {
+                          "title": { "runs": [{ "text": "F1 Studio" }] },
+                          "navigationEndpoint": { "browseEndpoint": { "browseId": "UC1234567890123456789012" } }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "conversationBar": {
+              "liveChatRenderer": {
+                "isReplay": false,
+                "continuations": [{ "reloadContinuationData": { "continuation": "${longFallbackToken}" } }]
+              }
+            }
+          }
+        }
+      };
+    </script></html>
+  `)
+  assert.equal(loginRequiredInfo.videoId, 'sigLIVE1234')
+  assert.equal(loginRequiredInfo.isLive, true)
+  assert.equal(loginRequiredInfo.title, 'F1 Watchalong Live')
+  assert.equal(loginRequiredInfo.channelTitle, 'F1 Studio')
+  assert.equal(loginRequiredInfo.channelId, 'UC1234567890123456789012')
+  assert.equal(loginRequiredInfo.initialContinuation, longFallbackToken)
+
+  // Replay stream under LOGIN_REQUIRED must NOT be treated as live
+  const loginRequiredReplay = parseYouTubeLivePageHtml(`
+    <script>
+      var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};
+      var ytInitialData = {
+        "currentVideoEndpoint": { "watchEndpoint": { "videoId": "repLIVE1234" } },
+        "contents": { "twoColumnWatchNextResults": { "conversationBar": { "liveChatRenderer": { "isReplay": true, "continuations": [{ "reloadContinuationData": { "continuation": "${longFallbackToken}" } }] } } } }
+      };
+    </script>
+  `)
+  assert.equal(loginRequiredReplay.videoId, 'repLIVE1234')
+  assert.equal(loginRequiredReplay.isLive, false)
 })
 
 test('parseInnerTubeActions parses text, custom emoji runs, badges, super chat, sticker, membership, gift, timeoutMs, and deletes', () => {
   assert.equal(argbIntToHex(0xffe62117), '#e62117')
 
+  const allChatToken = 'ALL_CHAT_RELOAD_TOKEN_' + 'a'.repeat(60)
   const payload = {
     continuationContents: {
       liveChatContinuation: {
+        header: {
+          liveChatHeaderRenderer: {
+            viewSelector: {
+              sortFilterSubMenuRenderer: {
+                subMenuItems: [
+                  { title: 'Top chat', selected: true, continuation: { reloadContinuationData: { continuation: 'TOP_' + 't'.repeat(60) } } },
+                  { title: 'Live chat', selected: false, continuation: { reloadContinuationData: { continuation: allChatToken } } },
+                ],
+              },
+            },
+          },
+        },
         continuations: [
           { timedContinuationData: { continuation: 'NEXT_CONT', timeoutMs: 4200 } },
         ],
@@ -216,7 +306,86 @@ test('parseInnerTubeActions parses text, custom emoji runs, badges, super chat, 
   const parsed = parseInnerTubeActions(payload, 1700000010000)
   assert.equal(parsed.ended, false)
   assert.equal(parsed.nextContinuation, 'NEXT_CONT')
+  assert.equal(parsed.continuationType, 'timed')
+  assert.equal(parsed.allChatContinuation, allChatToken)
   assert.equal(parsed.timeoutMs, 4200)
+
+  // invalidationContinuationData + empty emojiId must preserve shortcut label and classify type
+  const invParsed = parseInnerTubeActions({
+    continuationContents: {
+      liveChatContinuation: {
+        continuations: [{ invalidationContinuationData: { continuation: 'INV_CONT', timeoutMs: 10000 } }],
+        actions: [
+          {
+            addChatItemAction: {
+              item: {
+                liveChatTextMessageRenderer: {
+                  id: 'it_empty_emoji',
+                  authorName: { simpleText: 'EmojiUser' },
+                  timestampUsec: '1700000005000000',
+                  message: {
+                    runs: [
+                      { emoji: { emojiId: '', isCustomEmoji: false, shortcuts: [':wave:'] } },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  }, 1700000010000)
+  assert.equal(invParsed.continuationType, 'invalidation')
+  assert.equal(invParsed.timeoutMs, 10000)
+  assert.equal(invParsed.chats.length, 1)
+  assert.equal(invParsed.chats[0].message, ':wave:')
+
+  // Already selected Live chat -> null
+  const alreadyAll = parseInnerTubeActions({
+    continuationContents: {
+      liveChatContinuation: {
+        header: {
+          liveChatHeaderRenderer: {
+            viewSelector: {
+              sortFilterSubMenuRenderer: {
+                subMenuItems: [
+                  { title: 'Top chat', selected: false, continuation: { reloadContinuationData: { continuation: 'TOP_' + 't'.repeat(60) } } },
+                  { title: 'Live chat', selected: true, continuation: { reloadContinuationData: { continuation: allChatToken } } },
+                ],
+              },
+            },
+          },
+        },
+        continuations: [{ timedContinuationData: { continuation: 'NEXT_CONT', timeoutMs: 4200 } }],
+        actions: [],
+      },
+    },
+  })
+  assert.equal(alreadyAll.allChatContinuation, null)
+
+  // Stub token (<= 60 chars) -> null
+  const shortStubAll = parseInnerTubeActions({
+    continuationContents: {
+      liveChatContinuation: {
+        header: {
+          liveChatHeaderRenderer: {
+            viewSelector: {
+              sortFilterSubMenuRenderer: {
+                subMenuItems: [
+                  { title: 'Top chat', selected: true, continuation: { reloadContinuationData: { continuation: 'SHORT_TOP' } } },
+                  { title: 'Live chat', selected: false, continuation: { reloadContinuationData: { continuation: 'SHORT_STUB_44' } } },
+                ],
+              },
+            },
+          },
+        },
+        continuations: [{ timedContinuationData: { continuation: 'NEXT_CONT', timeoutMs: 4200 } }],
+        actions: [],
+      },
+    },
+  })
+  assert.equal(shortStubAll.allChatContinuation, null)
   assert.equal(parsed.chats.length, 5)
   assert.equal(parsed.deletes.length, 2)
 

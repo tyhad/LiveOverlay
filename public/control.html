@@ -619,8 +619,9 @@
   .archive-status { margin: 8px 0 0; font-size: 12px; color: var(--text-dim); }
 
   /* Platform Connectors panel */
-  .conn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .conn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .conn-card {
+    min-width: 0;
     background: var(--color-dark-trench, #16181a);
     border: 1px solid var(--border);
     border-radius: 12px;
@@ -629,10 +630,11 @@
     flex-direction: column;
     gap: 8px;
   }
-  .conn-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .conn-check-label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; }
+  .conn-card--wide { grid-column: 1 / -1; }
+  .conn-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; row-gap: 6px; }
+  .conn-check-label { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; }
   .conn-check-label input { width: 15px; height: 15px; accent-color: var(--indigo); }
-  .conn-status-cluster { display: flex; align-items: center; gap: 6px; }
+  .conn-status-cluster { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; }
   .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
   .conn-dot.live { background: #34d399; }
   .conn-dot.connecting { background: #e9b949; }
@@ -736,6 +738,7 @@
 
   @media (max-width: 520px) {
     .archive-grid, .conn-grid, .conn-notif-grid { grid-template-columns: 1fr; }
+    .conn-card--wide { grid-column: auto; }
     .podium-actions, .podium-resolve-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .review-btn { padding: 10px 6px; font-size: 13px; }
   }
@@ -792,8 +795,29 @@
             <p id="connector-tiktok-error" class="conn-err hidden"></p>
           </div>
 
-          <!-- YouTube -->
+          <!-- Twitch -->
           <div class="conn-card">
+            <div class="conn-card-head">
+              <label class="conn-check-label">
+                <input id="connector-twitch-enabled" type="checkbox" />
+                <span>Twitch</span>
+              </label>
+              <span class="conn-status-cluster">
+                <span id="connector-twitch-dot" class="conn-dot" aria-hidden="true"></span>
+                <span id="connector-twitch-state" class="conn-state">OFF</span>
+                <button id="connector-twitch-toggle-btn" type="button" data-enabled="0" class="conn-mini-btn">Start</button>
+              </span>
+            </div>
+            <div class="conn-field">
+              <label for="connector-twitch-channel">Twitch Channel (username atau URL)</label>
+              <input type="text" id="connector-twitch-channel" placeholder="channelname atau twitch.tv/..." autocomplete="off" />
+            </div>
+            <p class="conn-meta">Anonymous IRC (Zero-Auth)</p>
+            <p id="connector-twitch-error" class="conn-err hidden"></p>
+          </div>
+
+          <!-- YouTube -->
+          <div class="conn-card conn-card--wide">
             <div class="conn-card-head">
               <label class="conn-check-label">
                 <input id="connector-youtube-enabled" type="checkbox" />
@@ -835,27 +859,6 @@
             </details>
             <p id="connector-youtube-video-hint" class="conn-hint"></p>
             <p id="connector-youtube-error" class="conn-err hidden"></p>
-          </div>
-
-          <!-- Twitch -->
-          <div class="conn-card">
-            <div class="conn-card-head">
-              <label class="conn-check-label">
-                <input id="connector-twitch-enabled" type="checkbox" />
-                <span>Twitch</span>
-              </label>
-              <span class="conn-status-cluster">
-                <span id="connector-twitch-dot" class="conn-dot" aria-hidden="true"></span>
-                <span id="connector-twitch-state" class="conn-state">OFF</span>
-                <button id="connector-twitch-toggle-btn" type="button" data-enabled="0" class="conn-mini-btn">Start</button>
-              </span>
-            </div>
-            <div class="conn-field">
-              <label for="connector-twitch-channel">Twitch Channel (username atau URL)</label>
-              <input type="text" id="connector-twitch-channel" placeholder="channelname atau twitch.tv/..." autocomplete="off" />
-            </div>
-            <p class="conn-meta">Anonymous IRC (Zero-Auth)</p>
-            <p id="connector-twitch-error" class="conn-err hidden"></p>
           </div>
         </div>
 

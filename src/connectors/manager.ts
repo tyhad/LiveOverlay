@@ -18,6 +18,7 @@ export class ConnectorManager {
   private tiktok: TikTokConnector
   private youtube: YouTubeConnector
   private twitch: TwitchConnector
+  private lastAppliedSig: Record<ChatPlatform, string> = { tiktok: '', youtube: '', twitch: '' }
 
   constructor(options: ConnectorManagerOptions) {
     const handleModerateDelete = (payload: ChatModerateDeletePayload) => {
@@ -73,15 +74,12 @@ export class ConnectorManager {
     return this.twitch
   }
 
-  applyConfig(config: PlatformConfigV2): void {
-    if (config.tiktok.enabled) {
-      this.tiktok.start(config.tiktok.username)
-    } else {
-      this.tiktok.stop()
+  private buildSig(platform: ChatPlatform, config: PlatformConfigV2): string {
+    if (platform === 'tiktok') {
+      return JSON.stringify({ username: config.tiktok.username })
     }
-
-    if (config.youtube.enabled) {
-      this.youtube.start({
+    if (platform === 'youtube') {
+      return JSON.stringify({
         mode: config.youtube.mode,
         target: config.youtube.target,
         apiKey: config.youtube.apiKey,
@@ -91,18 +89,59 @@ export class ConnectorManager {
         apiPollIntervalMs: config.youtube.apiPollIntervalMs,
         autoFallbackToApi: config.youtube.autoFallbackToApi,
       })
+    }
+    return JSON.stringify({ channel: config.twitch.channel })
+  }
+
+  applyConfig(config: PlatformConfigV2): void {
+    if (config.tiktok.enabled) {
+      const sig = this.buildSig('tiktok', config)
+      const st = this.tiktok.getStatus()
+      if (!(this.lastAppliedSig.tiktok === sig && st.enabled && st.running && st.isLive)) {
+        this.lastAppliedSig.tiktok = sig
+        this.tiktok.start(config.tiktok.username)
+      }
     } else {
+      this.lastAppliedSig.tiktok = ''
+      this.tiktok.stop()
+    }
+
+    if (config.youtube.enabled) {
+      const sig = this.buildSig('youtube', config)
+      const st = this.youtube.getStatus()
+      if (!(this.lastAppliedSig.youtube === sig && st.enabled && st.running && st.isLive)) {
+        this.lastAppliedSig.youtube = sig
+        this.youtube.start({
+          mode: config.youtube.mode,
+          target: config.youtube.target,
+          apiKey: config.youtube.apiKey,
+          videoId: config.youtube.videoId,
+          channelId: config.youtube.channelId,
+          pollIntervalMs: config.stats.pollIntervalMs,
+          apiPollIntervalMs: config.youtube.apiPollIntervalMs,
+          autoFallbackToApi: config.youtube.autoFallbackToApi,
+        })
+      }
+    } else {
+      this.lastAppliedSig.youtube = ''
       this.youtube.stop()
     }
 
     if (config.twitch.enabled) {
-      this.twitch.start(config.twitch.channel)
+      const sig = this.buildSig('twitch', config)
+      const st = this.twitch.getStatus()
+      if (!(this.lastAppliedSig.twitch === sig && st.enabled && st.running && st.isLive)) {
+        this.lastAppliedSig.twitch = sig
+        this.twitch.start(config.twitch.channel)
+      }
     } else {
+      this.lastAppliedSig.twitch = ''
       this.twitch.stop()
     }
   }
 
   startPlatform(platform: ChatPlatform, config: PlatformConfigV2): void {
+    this.lastAppliedSig[platform] = this.buildSig(platform, config)
     if (platform === 'tiktok') {
       this.tiktok.start(config.tiktok.username)
     } else if (platform === 'youtube') {
@@ -122,6 +161,7 @@ export class ConnectorManager {
   }
 
   stopPlatform(platform: ChatPlatform): void {
+    this.lastAppliedSig[platform] = ''
     if (platform === 'tiktok') {
       this.tiktok.stop()
     } else if (platform === 'youtube') {
@@ -132,6 +172,7 @@ export class ConnectorManager {
   }
 
   stopAll(): void {
+    this.lastAppliedSig = { tiktok: '', youtube: '', twitch: '' }
     this.tiktok.stop()
     this.youtube.stop()
     this.twitch.stop()

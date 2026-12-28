@@ -21,10 +21,14 @@ export interface ParsedInnerTubeChat {
   highlight?: ChatHighlight
 }
 
+export type InnerTubeContinuationType = 'invalidation' | 'timed' | 'reload' | null
+
 export interface ParsedInnerTubeBatch {
   chats: ParsedInnerTubeChat[]
   deletes: ChatModerateDeletePayload[]
   nextContinuation: string | null
+  continuationType: InnerTubeContinuationType
+  allChatContinuation: string | null
   timeoutMs: number | null
   ended: boolean
 }
@@ -88,7 +92,7 @@ function parseRuns(rawRuns: unknown): { message: string; runs: ChatMessageRun[];
       if (url && (isCustom || !emoji.emojiId || emoji.emojiId.startsWith('UC') || emoji.emojiId.length > 4)) {
         hasEmote = true
         runs.push({ type: 'emote', id: typeof emoji.emojiId === 'string' ? emoji.emojiId : undefined, name, url })
-      } else if (typeof emoji.emojiId === 'string' && !isCustom) {
+      } else if (typeof emoji.emojiId === 'string' && emoji.emojiId.trim().length > 0 && !isCustom) {
         // Replace shortcut text with the actual Unicode emoji when available
         message = message.slice(0, -name.length) + emoji.emojiId
         runs.push({ type: 'text', text: emoji.emojiId })
@@ -279,28 +283,59 @@ function parseChatItem(item: any, nowMs: number): ParsedInnerTubeChat | null {
   return null
 }
 
-function extractNextContinuation(liveChatContinuation: any): { nextContinuation: string | null; timeoutMs: number | null; ended: boolean } {
+function extractNextContinuation(liveChatContinuation: any): {
+  nextContinuation: string | null
+  continuationType: InnerTubeContinuationType
+  timeoutMs: number | null
+  ended: boolean
+} {
   const continuations = liveChatContinuation?.continuations
   if (!Array.isArray(continuations) || continuations.length === 0) {
-    return { nextContinuation: null, timeoutMs: null, ended: true }
+    return { nextContinuation: null, continuationType: null, timeoutMs: null, ended: true }
   }
   const first = continuations[0]
-  const data = first?.timedContinuationData || first?.invalidationContinuationData || first?.reloadContinuationData
+  let continuationType: InnerTubeContinuationType = null
+  let data: any = null
+  if (first?.timedContinuationData) {
+    continuationType = 'timed'
+    data = first.timedContinuationData
+  } else if (first?.invalidationContinuationData) {
+    continuationType = 'invalidation'
+    data = first.invalidationContinuationData
+  } else if (first?.reloadContinuationData) {
+    continuationType = 'reload'
+    data = first.reloadContinuationData
+  }
   if (!data || typeof data.continuation !== 'string' || !data.continuation) {
-    return { nextContinuation: null, timeoutMs: null, ended: true }
+    return { nextContinuation: null, continuationType: null, timeoutMs: null, ended: true }
   }
   const rawTimeout = Number(data.timeoutMs)
   return {
     nextContinuation: data.continuation,
+    continuationType,
     timeoutMs: Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : null,
     ended: false,
   }
 }
 
+function extractAllChatContinuation(liveChatContinuation: any): string | null {
+  const subMenuItems = liveChatContinuation?.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems
+  if (!Array.isArray(subMenuItems) || subMenuItems.length < 2) return null
+
+  const liveChatItem = subMenuItems.find((item: any) => /live chat/i.test(String(item?.title || '')))
+    || subMenuItems[1]
+  if (!liveChatItem || liveChatItem.selected === true) return null
+
+  const token = liveChatItem?.continuation?.reloadContinuationData?.continuation
+    || liveChatItem?.continuation?.timedContinuationData?.continuation
+    || liveChatItem?.continuation?.invalidationContinuationData?.continuation
+  return typeof token === 'string' && token.length > 60 ? token : null
+}
+
 export function parseInnerTubeActions(data: any, nowMs: number = Date.now()): ParsedInnerTubeBatch {
   const lcc = data?.continuationContents?.liveChatContinuation
   if (!lcc) {
-    return { chats: [], deletes: [], nextContinuation: null, timeoutMs: null, ended: true }
+    return { chats: [], deletes: [], nextContinuation: null, continuationType: null, allChatContinuation: null, timeoutMs: null, ended: true }
   }
 
   const chats: ParsedInnerTubeChat[] = []
@@ -329,6 +364,8 @@ export function parseInnerTubeActions(data: any, nowMs: number = Date.now()): Pa
     chats,
     deletes,
     nextContinuation: cont.nextContinuation,
+    continuationType: cont.continuationType,
+    allChatContinuation: extractAllChatContinuation(lcc),
     timeoutMs: cont.timeoutMs,
     ended: cont.ended,
   }

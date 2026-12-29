@@ -336,12 +336,17 @@ describe('LiveOverlay MCP Stdio Server', () => {
     await client.callTool('control_counter', { action: 'inc', name: 'Lap' })
     await client.callTool('control_event_state', { action: 'set', group: 'Flag', value: 'SC' })
     await client.callTool('control_event_state', { action: 'set_color', group: 'Flag', option: 'SC', color: '#ffcc00' })
+    await client.callTool('control_event_state', { action: 'set_obs_scene', group: 'Flag', option: 'SC', sceneName: 'Scene SC' })
     await client.callTool('control_timer', { action: 'configure', name: 'Quali', mode: 'countdown', durationMs: 720000 })
     await client.callTool('control_text_and_panel', { action: 'set_text', name: 'Headline', value: 'SAFETY CAR DEPLOYED' })
     const ctrl = await client.callTool('control_get_state')
     expect(ctrl.data.state.counters.Lap.value).toBe(13)
     expect(ctrl.data.state.eventStates.Flag.colors.SC).toBe('#ffcc00')
+    expect(ctrl.data.state.eventStates.Flag.obsScenes.SC).toBe('Scene SC')
     expect(ctrl.data.state.texts.Headline.value).toBe('SAFETY CAR DEPLOYED')
+    await client.callTool('control_event_state', { action: 'set_obs_scene', group: 'Flag', option: 'SC', sceneName: '' })
+    const ctrlCleared = await client.callTool('control_get_state')
+    expect(ctrlCleared.data.state.eventStates.Flag.obsScenes.SC).toBeUndefined()
 
     // Platform connector redaction & key preservation
     await Bun.write(

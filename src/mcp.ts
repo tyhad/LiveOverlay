@@ -707,16 +707,17 @@ const TOOL_DEFINITIONS: ToolDef[] = [
   },
   {
     name: 'control_event_state',
-    description: 'Control an Event State group: set active value, add_option, remove_option, or set_color (hex #rrggbb or empty to clear).',
+    description: 'Control an Event State group: set active value, add_option, remove_option, set_color (hex #rrggbb or empty to clear), or set_obs_scene (OBS scene name or empty to clear).',
     inputSchema: {
       type: 'object',
       required: ['action', 'group'],
       properties: {
-        action: { type: 'string', enum: ['set', 'add_option', 'remove_option', 'set_color'] },
+        action: { type: 'string', enum: ['set', 'add_option', 'remove_option', 'set_color', 'set_obs_scene'] },
         group: { type: 'string' },
         value: { type: 'string', description: 'Active state value (for action="set").' },
-        option: { type: 'string', description: 'Option name (for add_option, remove_option, set_color).' },
+        option: { type: 'string', description: 'Option name (for add_option, remove_option, set_color, set_obs_scene).' },
         color: { type: 'string', description: 'Hex color (e.g. #e10600) or empty string to clear (for set_color).' },
+        sceneName: { type: 'string', description: 'OBS scene name to map to this option, or empty string to clear (for set_obs_scene).' },
       },
     },
   },
@@ -1482,6 +1483,15 @@ async function handleToolCall(name: string, rawArgs: unknown): Promise<unknown> 
         return withOnlineOrOffline(
           () => apiFetch('POST', `/api/control-state/event-states/${encodeURIComponent(group)}/options/color`, { json: { option, color } }),
           async () => ({ success: true, data: await createOfflineControlStore().setEventStateOptionColor(group, option, color) }),
+        )
+      }
+      if (action === 'set_obs_scene') {
+        const option = String(args.option || '')
+        const sceneName = String(args.sceneName ?? '')
+        if (!option) throw new Error('"option" is required.')
+        return withOnlineOrOffline(
+          () => apiFetch('POST', `/api/control-state/event-states/${encodeURIComponent(group)}/options/obs-scene`, { json: { option, sceneName } }),
+          async () => ({ success: true, data: await createOfflineControlStore().setEventStateOptionObsScene(group, option, sceneName) }),
         )
       }
       throw new Error(`Unknown control_event_state action "${action}".`)

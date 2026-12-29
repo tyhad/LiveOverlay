@@ -20,6 +20,8 @@ import type {
 } from './chat-types'
 import { loadPlatformConfigFile, savePlatformConfigFile } from './platform-config-store'
 import type { PlatformConfigV2 } from './platform-config'
+import { DEFAULT_OBS_CONFIG, loadObsConfigFile, redactObsConfig, saveObsConfigFile, type ObsConfig } from './obs-config'
+import { ObsConnector, syncEventStatesFromObsScene } from './obs-connector'
 import { ChatArchiveManager } from './chat-archive'
 import { createDefaultScene, writeFileAtomic, type SceneData } from './scene-store'
 import { CollectionStore } from './collection-store'
@@ -36,6 +38,7 @@ const LIVE_STATS_FILE = 'live-stats.json'
 const EXAMPLE_LIVE_STATS_FILE = 'live-stats.example.json'
 const CONTROL_STATE_FILE = 'control-state.json'
 const PLATFORM_CONFIG_FILE = 'platform-config.json'
+const OBS_CONFIG_FILE = 'obs-config.json'
 const ASSET_DIRECTORY = 'public/uploads'
 const SETTINGS_SECRET = process.env.SETTINGS_SECRET
 const PORT = Number(process.env.PORT || 3000)
@@ -765,14 +768,48 @@ function getF1DataSnapshot(): F1DataSnapshot {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-const controlStateStore = new ControlStateStore({
-  load: async () => {
-    const file = Bun.file(CONTROL_STATE_FILE)
-    if (!(await file.exists())) return null
-    return JSON.parse(await file.text())
+let currentObsConfig: ObsConfig = { ...DEFAULT_OBS_CONFIG }
+const obsConnector = new ObsConnector({
+  onProgramSceneChanged: async (sceneName) => {
+    const transitions = await syncEventStatesFromObsScene(controlStateStore, sceneName)
+    for (const t of transitions) {
+      logInfo('obs', 'SYNC_FROM_OBS', {
+        sceneName,
+        group: t.group,
+        prevValue: t.prevValue,
+        nextValue: t.nextValue,
+      })
+    }
   },
-  save: async (state) => { await writeFileAtomic(CONTROL_STATE_FILE, JSON.stringify(state, null, 2)) },
 })
+
+const controlStateStore = new ControlStateStore(
+  {
+    load: async () => {
+      const file = Bun.file(CONTROL_STATE_FILE)
+      if (!(await file.exists())) return null
+      return JSON.parse(await file.text())
+    },
+    save: async (state) => { await writeFileAtomic(CONTROL_STATE_FILE, JSON.stringify(state, null, 2)) },
+  },
+  () => Date.now(),
+  (ev) => {
+    if (ev.source === 'obs' || !ev.obsScene) return
+    if (!ev.changed && !ev.forceObs) return
+    void obsConnector.setCurrentProgramScene(ev.obsScene).then((res) => {
+      if (res.ok && !res.skipped) {
+        logInfo('obs', 'SYNC_TO_OBS', {
+          group: ev.group,
+          value: ev.value,
+          sceneName: ev.obsScene,
+          source: ev.source,
+        })
+      }
+    }).catch((err) => {
+      logError('obs.syncToObs', err, { group: ev.group, value: ev.value, sceneName: ev.obsScene })
+    })
+  },
+)
 
 const collectionStore = new CollectionStore({
   collectionsDir: 'collections',
@@ -1062,6 +1099,14 @@ loadPlatformConfigFile(PLATFORM_CONFIG_FILE).then((config) => {
 }).catch((err) => {
   logError('platform-connector.startup', err)
   console.warn('[platform-connector] Failed to load config on startup:', err)
+})
+
+loadObsConfigFile(OBS_CONFIG_FILE).then((config) => {
+  currentObsConfig = config
+  obsConnector.applyConfig(config)
+}).catch((err) => {
+  logError('obs.startup', err)
+  console.warn('[obs] Failed to load config on startup:', err)
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1554,16 +1599,55 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
     '/api/control-state/event-states/:group/set',
     async ({ params, body, set }) => {
       if (rejectInvalidControlName(params.group, set)) return { success: false, message: 'Nama grup tidak valid: reserved atau lebih dari 64 karakter' }
-      const value = (body as { value?: string })?.value
+      const { value, forceObs } = body as { value?: string; forceObs?: boolean }
       if (typeof value !== 'string' || !value) {
         set.status = 400
         return { success: false, message: '"value" harus berupa string non-kosong' }
       }
-      const data = await controlStateStore.setEventState(params.group, value)
+      const data = await controlStateStore.setEventState(params.group, value, {
+        source: forceObs ? 'control' : 'api',
+        forceObs: forceObs === true,
+      })
       return { success: true, data }
     },
-    { body: t.Object({ value: t.String() }) }
+    { body: t.Object({ value: t.String(), forceObs: t.Optional(t.Boolean()) }) }
   )
+  .get('/api/obs/status', async () => {
+    currentObsConfig = await loadObsConfigFile(OBS_CONFIG_FILE)
+    return {
+      config: redactObsConfig(currentObsConfig),
+      status: obsConnector.getStatus(),
+    }
+  })
+  .post(
+    '/api/obs/config',
+    async ({ body }) => {
+      const patch = body as { enabled?: boolean; host?: string; port?: number; password?: string; clearPassword?: boolean }
+      currentObsConfig = await saveObsConfigFile(OBS_CONFIG_FILE, patch)
+      obsConnector.applyConfig(currentObsConfig)
+      return {
+        success: true,
+        config: redactObsConfig(currentObsConfig),
+        status: obsConnector.getStatus(),
+      }
+    },
+    {
+      body: t.Object({
+        enabled: t.Optional(t.Boolean()),
+        host: t.Optional(t.String()),
+        port: t.Optional(t.Numeric()),
+        password: t.Optional(t.String()),
+        clearPassword: t.Optional(t.Boolean()),
+      }),
+    }
+  )
+  .post('/api/obs/reconnect', () => {
+    obsConnector.reconnect()
+    return {
+      success: true,
+      status: obsConnector.getStatus(),
+    }
+  })
   .post(
     '/api/control-state/texts/:name/set',
     async ({ params, body, set }) => {
@@ -1651,6 +1735,20 @@ const app = new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } }
       return { success: true, data }
     },
     { body: t.Object({ option: t.String(), color: t.String() }) }
+  )
+  .post(
+    '/api/control-state/event-states/:group/options/obs-scene',
+    async ({ params, body, set }) => {
+      if (rejectInvalidControlName(params.group, set)) return { success: false, message: 'Nama grup tidak valid: reserved atau lebih dari 64 karakter' }
+      const { option, sceneName } = body as { option: string; sceneName: string }
+      if (typeof option !== 'string' || !option.trim()) {
+        set.status = 400
+        return { success: false, message: '"option" harus berupa string non-kosong' }
+      }
+      const data = await controlStateStore.setEventStateOptionObsScene(params.group, option, sceneName)
+      return { success: true, data }
+    },
+    { body: t.Object({ option: t.String(), sceneName: t.String() }) }
   )
   .post(
     '/api/control-state/event-states/:group/options/remove',
@@ -1920,6 +2018,7 @@ const heartbeatTimer = setInterval(() => {
     chatDelta5m,
     notifQueueLen: chatNotifQueue.getSnapshot().queueLength,
     podiumPhase: podiumService.getSnapshot().phase,
+    obs: obsConnector.getStatus().state,
   })
 }, 5 * 60_000)
 heartbeatTimer.unref?.()
@@ -1927,6 +2026,7 @@ heartbeatTimer.unref?.()
 // Flush chat archive & podium state on graceful shutdown so no lines are lost
 const handleShutdown = async () => {
   clearInterval(heartbeatTimer)
+  obsConnector.stop()
   logInfo('server', 'SERVER_SHUTDOWN')
   await Promise.all([chatArchive.flush(), podiumService.flush()])
   process.exit(0)

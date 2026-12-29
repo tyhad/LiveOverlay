@@ -264,6 +264,56 @@
   }
   .tool-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
   .color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(255,255,255,.4); vertical-align: middle; }
+  .pill-obs-tag {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-dim);
+    opacity: 0.85;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .pill.active .pill-obs-tag { color: rgba(255, 255, 255, 0.85); }
+  .pill-obs-tag.is-live::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .pill-obs-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    justify-content: center;
+  }
+  .obs-scene-select {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 11px;
+    font-family: inherit;
+  }
+  .obs-scene-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .obs-scene-pill strong { color: var(--text); }
+  .obs-pw-row { display: flex; gap: 6px; align-items: center; }
+  .obs-pw-row input { flex: 1; min-width: 0; }
   .pill-remove {
     position: absolute; top: -6px; right: -4px;
     width: 22px; height: 22px; border-radius: 50%;
@@ -638,9 +688,11 @@
   .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
   .conn-dot.live { background: #34d399; }
   .conn-dot.connecting { background: #e9b949; }
+  .conn-dot.err { background: var(--danger); }
   .conn-state { font-size: 11px; font-weight: 700; color: var(--color-slate-ash, #949ba3); }
   .conn-state.live { color: #34d399; }
   .conn-state.connecting { color: #f3d28f; }
+  .conn-state.err { color: #fca5a5; }
   .conn-field label { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
   .conn-field input, .conn-field select {
     width: 100%;
@@ -922,6 +974,65 @@
       </div>
     </section>
 
+    <!-- OBS Studio (2-way Event State <-> OBS Scene sync via WebSocket v5) -->
+    <section id="obs-panel" class="group" data-panel-key="panel:obs">
+      <div class="group-title">
+        <span class="group-title-left">
+          <span class="drag-handle" data-drag-handle title="Geser untuk atur urutan" aria-label="Geser panel">⋮⋮</span>
+          <span>OBS Studio</span>
+        </span>
+        <span class="group-title-right">
+          <span id="obs-dot" class="conn-dot" aria-hidden="true"></span>
+          <span id="obs-state-label" class="conn-state">OFF</span>
+          <span class="kind">OBS</span>
+          <button class="collapse-btn" type="button" data-panel-collapse="panel:obs" title="Minimize" aria-label="Minimize">▾</button>
+        </span>
+      </div>
+      <div class="panel-body">
+        <div class="conn-card">
+          <div class="conn-card-head">
+            <label class="conn-check-label">
+              <input id="obs-enabled" type="checkbox" />
+              <span>Enable OBS Sync</span>
+            </label>
+            <span class="conn-status-cluster">
+              <button id="obs-toggle-btn" type="button" data-enabled="0" class="conn-mini-btn">Connect</button>
+            </span>
+          </div>
+          <div class="obs-scene-pill">
+            <span>Scene aktif OBS: <strong id="obs-current-scene">—</strong></span>
+            <span id="obs-scene-count" class="conn-meta"></span>
+          </div>
+          <div class="conn-grid">
+            <div class="conn-field">
+              <label for="obs-host">Host</label>
+              <input type="text" id="obs-host" value="127.0.0.1" placeholder="127.0.0.1" autocomplete="off" />
+            </div>
+            <div class="conn-field">
+              <label for="obs-port">Port</label>
+              <input type="number" id="obs-port" min="1" max="65535" value="4455" placeholder="4455" />
+            </div>
+          </div>
+          <div class="conn-field">
+            <label for="obs-password">WebSocket Password</label>
+            <div class="obs-pw-row">
+              <input type="password" id="obs-password" placeholder="Kosongkan jika tidak pakai password" autocomplete="off" />
+              <button id="obs-clear-password-btn" type="button" class="archive-btn hidden" title="Hapus password tersimpan">Hapus</button>
+            </div>
+          </div>
+        </div>
+        <div class="conn-actions">
+          <button id="obs-save-btn" type="button" class="archive-btn conn-btn-save">Save Config</button>
+          <button id="obs-reconnect-btn" type="button" class="archive-btn">Reconnect</button>
+        </div>
+        <div class="conn-footer">
+          <span>OBS: Tools → WebSocket Server Settings</span>
+          <span id="obs-save-feedback" style="color: #8e9884; font-weight: 700;"></span>
+        </div>
+        <p id="obs-error" class="conn-err hidden" style="margin-top: 6px;"></p>
+      </div>
+    </section>
+
     <!-- Tebak Podium F1 (manual & auto-synced with theDirector) -->
     <section id="tebak-podium-panel" class="group" data-panel-key="panel:tebakPodium">
       <div class="group-title">
@@ -1187,7 +1298,7 @@
     function incCounter(name) { callApi(`/api/control-state/counters/${encodeURIComponent(name)}/inc`) }
     function decCounter(name) { callApi(`/api/control-state/counters/${encodeURIComponent(name)}/dec`) }
     function resetCounter(name) { callApi(`/api/control-state/counters/${encodeURIComponent(name)}/reset`) }
-    function setEventState(group, value) { callApi(`/api/control-state/event-states/${encodeURIComponent(group)}/set`, { value }) }
+    function setEventState(group, value) { callApi(`/api/control-state/event-states/${encodeURIComponent(group)}/set`, { value, forceObs: true }) }
 
     const controlKey = (kind, group) => `${kind}:${group}`
     const isControlHidden = (kind, group) => controlState.hiddenControls?.[controlKey(kind, group)] === true
@@ -1277,17 +1388,34 @@
     }
     const manageGroups = new Set() // grup event state yang sedang mode "Kelola" (tampilkan ✕ hapus opsi)
 
+    let obsState = {
+      config: { enabled: false, host: '127.0.0.1', port: 4455, hasPassword: false },
+      status: { enabled: false, state: 'disconnected', currentScene: null, scenes: [], lastError: null, lastConnectedAt: null },
+    }
+    let lastObsScenesSig = ''
+
     function renderEventStateSection(group) {
       const key = controlKey('eventState', group)
       const es = controlState.eventStates?.[group] || { value: '', options: [] }
       const options = es.options.length > 0 ? es.options : (es.value ? [es.value] : [])
       const managing = manageGroups.has(group)
+      const obsScenes = Array.isArray(obsState.status?.scenes) ? obsState.status.scenes : []
+      const obsConnected = obsState.status?.state === 'connected'
+      const obsCurrentScene = obsState.status?.currentScene || ''
       const pills = options.map(opt => {
         const color = es.colors?.[opt] || ''
+        const mappedScene = es.obsScenes?.[opt] || ''
+        const isObsLive = Boolean(mappedScene && obsConnected && obsCurrentScene === mappedScene)
+        const sceneOptionsHtml = [
+          `<option value="">— Tidak ubah OBS —</option>`,
+          ...obsScenes.map(scene => `<option value="${esc(scene)}" ${scene === mappedScene ? 'selected' : ''}>${esc(scene)}</option>`),
+          ...(mappedScene && !obsScenes.includes(mappedScene) ? [`<option value="${esc(mappedScene)}" selected>${esc(mappedScene)} (tersimpan)</option>`] : []),
+        ].join('')
         return `
         <div class="pill-wrap ${managing ? 'managing' : ''}">
-          <button class="pill ${opt === es.value ? 'active' : ''}" data-es-set data-group="${esc(group)}" data-option="${esc(opt)}">
+          <button class="pill ${opt === es.value ? 'active' : ''}" data-es-set data-group="${esc(group)}" data-option="${esc(opt)}" title="${mappedScene ? `OBS Scene: ${esc(mappedScene)}` : ''}">
             ${color ? `<span class="color-dot" style="background:${esc(color)}"></span>` : ''}${esc(opt)}
+            ${mappedScene ? `<span class="pill-obs-tag ${isObsLive ? 'is-live' : ''}">OBS · ${esc(mappedScene)}</span>` : ''}
           </button>
           ${managing ? `
             <div class="pill-tools">
@@ -1297,6 +1425,12 @@
               </label>
               ${color ? `<button class="tool-btn" data-es-color-clear data-group="${esc(group)}" data-option="${esc(opt)}" title="Hapus warna">⟲</button>` : ''}
               <button class="tool-btn danger" data-es-remove data-group="${esc(group)}" data-option="${esc(opt)}" aria-label="Hapus opsi">✕</button>
+            </div>
+            <div class="pill-obs-row">
+              <select class="obs-scene-select" data-es-obs-scene data-group="${esc(group)}" data-option="${esc(opt)}" aria-label="OBS Scene untuk ${esc(opt)}">
+                ${sceneOptionsHtml}
+              </select>
+              <button class="tool-btn" type="button" data-es-obs-manual data-group="${esc(group)}" data-option="${esc(opt)}" data-current="${esc(mappedScene)}" title="Ketik nama scene OBS manual">✎</button>
             </div>` : ''}
         </div>
       `}).join('')
@@ -1343,6 +1477,13 @@
       } else if (btn.hasAttribute('data-es-manage')) {
         manageGroups.has(group) ? manageGroups.delete(group) : manageGroups.add(group)
         render()
+      } else if (btn.hasAttribute('data-es-obs-manual')) {
+        const option = btn.dataset.option
+        const current = btn.dataset.current || ''
+        const next = window.prompt(`Nama OBS Scene untuk opsi "${option}" (kosongkan untuk hapus mapping):`, current)
+        if (next !== null) {
+          callApi(`/api/control-state/event-states/${encodeURIComponent(group)}/options/obs-scene`, { option, sceneName: next.trim() })
+        }
       }
     })
     // 'change' (bukan 'input') supaya request cuma terkirim sekali saat picker warna ditutup
@@ -1350,6 +1491,9 @@
       const inp = e.target
       if (inp.matches && inp.matches('[data-es-color]')) {
         callApi(`/api/control-state/event-states/${encodeURIComponent(inp.dataset.group)}/options/color`, { option: inp.dataset.option, color: inp.value })
+      }
+      if (inp.matches && inp.matches('[data-es-obs-scene]')) {
+        callApi(`/api/control-state/event-states/${encodeURIComponent(inp.dataset.group)}/options/obs-scene`, { option: inp.dataset.option, sceneName: inp.value })
       }
       if (inp.matches && inp.matches('[data-ctl-override]')) {
         const row = inp.closest('.override-row')
@@ -1597,6 +1741,7 @@
       const textGroups = [...usedGroups.texts].sort()
 
       syncStaticPanelCollapse('platform-connectors-panel', 'panel:platformConnectors')
+      syncStaticPanelCollapse('obs-panel', 'panel:obs')
       syncStaticPanelCollapse('tebak-podium-panel', 'panel:tebakPodium')
       syncStaticPanelCollapse('chat-review-panel', 'panel:chatReview')
       syncStaticPanelCollapse('chat-archive-panel', 'panel:chatArchive')
@@ -1624,9 +1769,9 @@
       }
       if (emptyEl) emptyEl.classList.add('hidden')
 
-      // Jangan re-render saat picker warna / textarea sedang fokus (bisa menutup picker native / ganggu ketikan).
+      // Jangan re-render saat picker warna / textarea / dropdown OBS sedang fokus (bisa menutup picker native / ganggu ketikan).
       const ae = document.activeElement
-      const editingInput = Boolean(ae && ae.matches && ae.matches('input[type="color"], textarea') && app.contains(ae))
+      const editingInput = Boolean(ae && ae.matches && ae.matches('input[type="color"], textarea, select[data-es-obs-scene]') && app.contains(ae))
 
       const specs = [
         ...counterNames.map(renderCounterSection),
@@ -1646,14 +1791,16 @@
 
       if (!editingInput) {
         const connPanel = document.getElementById('platform-connectors-panel')
+        const obsPanel = document.getElementById('obs-panel')
         const podiumPanel = document.getElementById('tebak-podium-panel')
         const saved = {}
         app.querySelectorAll('input[id]').forEach(inp => {
-          if ((connPanel && connPanel.contains(inp)) || (podiumPanel && podiumPanel.contains(inp))) return
+          if ((connPanel && connPanel.contains(inp)) || (obsPanel && obsPanel.contains(inp)) || (podiumPanel && podiumPanel.contains(inp))) return
           saved[inp.id] = inp.type === 'checkbox' ? inp.checked : inp.value
         })
         const focusedInStatic = Boolean(
           (connPanel && document.activeElement && connPanel.contains(document.activeElement)) ||
+          (obsPanel && document.activeElement && obsPanel.contains(document.activeElement)) ||
           (podiumPanel && document.activeElement && podiumPanel.contains(document.activeElement))
         )
         const focusedId = !focusedInStatic && document.activeElement && app.contains(document.activeElement) ? document.activeElement.id : null
@@ -1700,6 +1847,7 @@
 
       const targetOrder = orderedPanelKeys([
         'panel:platformConnectors',
+        'panel:obs',
         'panel:tebakPodium',
         'panel:chatReview',
         'panel:chatArchive',
@@ -1707,6 +1855,7 @@
       ])
       const nodeForKey = (key) => {
         if (key === 'panel:platformConnectors') return document.getElementById('platform-connectors-panel')
+        if (key === 'panel:obs') return document.getElementById('obs-panel')
         if (key === 'panel:tebakPodium') return document.getElementById('tebak-podium-panel')
         if (key === 'panel:chatReview') return document.getElementById('chat-review-panel')
         if (key === 'panel:chatArchive') return document.getElementById('chat-archive-panel')
@@ -2698,6 +2847,190 @@
       setInterval(loadPodiumState, 1500)
     }
 
+    // ─── OBS Studio (WebSocket v5) ────────────────────────────────────────
+    function flashObsFeedback(text) {
+      const el = document.getElementById('obs-save-feedback')
+      if (!el) return
+      el.textContent = text
+      setTimeout(() => { if (el.textContent === text) el.textContent = '' }, 2500)
+    }
+
+    function applyObsConfigToForm(cfg) {
+      const c = cfg || {}
+      const enabledEl = document.getElementById('obs-enabled')
+      const hostEl = document.getElementById('obs-host')
+      const portEl = document.getElementById('obs-port')
+      const pwEl = document.getElementById('obs-password')
+      const clearBtn = document.getElementById('obs-clear-password-btn')
+      if (enabledEl) enabledEl.checked = Boolean(c.enabled)
+      if (hostEl) hostEl.value = c.host || '127.0.0.1'
+      if (portEl) portEl.value = String(c.port || 4455)
+      if (pwEl) {
+        pwEl.value = ''
+        pwEl.placeholder = c.hasPassword ? 'Tersimpan (isi baru untuk mengganti)' : 'Kosongkan jika tidak pakai password'
+      }
+      if (clearBtn) clearBtn.classList.toggle('hidden', !c.hasPassword)
+    }
+
+    function renderObsStatus(data) {
+      if (data?.config) obsState.config = data.config
+      if (data?.status) obsState.status = data.status
+      const st = obsState.status || {}
+      const dot = document.getElementById('obs-dot')
+      const label = document.getElementById('obs-state-label')
+      const toggleBtn = document.getElementById('obs-toggle-btn')
+      const curSceneEl = document.getElementById('obs-current-scene')
+      const countEl = document.getElementById('obs-scene-count')
+      const errEl = document.getElementById('obs-error')
+      const clearBtn = document.getElementById('obs-clear-password-btn')
+      const pwEl = document.getElementById('obs-password')
+
+      let dotClass = ''
+      let labelClass = ''
+      let labelText = 'OFF'
+      if (st.state === 'connected') {
+        dotClass = 'live'
+        labelClass = 'live'
+        labelText = 'CONNECTED'
+      } else if (st.state === 'connecting') {
+        dotClass = 'connecting'
+        labelClass = 'connecting'
+        labelText = 'CONNECTING…'
+      } else if (st.state === 'error') {
+        dotClass = 'err'
+        labelClass = 'err'
+        labelText = 'ERROR'
+      } else if (st.enabled) {
+        dotClass = 'connecting'
+        labelClass = 'connecting'
+        labelText = 'DISCONNECTED'
+      }
+
+      if (dot) dot.className = `conn-dot ${dotClass}`
+      if (label) {
+        label.className = `conn-state ${labelClass}`
+        label.textContent = labelText
+      }
+      if (toggleBtn) {
+        const isOn = Boolean(obsState.config?.enabled)
+        toggleBtn.dataset.enabled = isOn ? '1' : '0'
+        toggleBtn.textContent = isOn ? 'Disconnect' : 'Connect'
+        toggleBtn.classList.toggle('stop', isOn)
+      }
+      if (curSceneEl) curSceneEl.textContent = st.currentScene || '—'
+      if (countEl) {
+        const len = Array.isArray(st.scenes) ? st.scenes.length : 0
+        countEl.textContent = len > 0 ? `(${len} scene)` : ''
+      }
+      if (errEl) {
+        if (st.lastError) {
+          errEl.textContent = st.lastError
+          errEl.classList.remove('hidden')
+        } else {
+          errEl.classList.add('hidden')
+        }
+      }
+      if (clearBtn) clearBtn.classList.toggle('hidden', !obsState.config?.hasPassword)
+      if (pwEl && document.activeElement !== pwEl) {
+        pwEl.placeholder = obsState.config?.hasPassword ? 'Tersimpan (isi baru untuk mengganti)' : 'Kosongkan jika tidak pakai password'
+      }
+
+      const nextSig = JSON.stringify({ state: st.state, currentScene: st.currentScene, scenes: st.scenes })
+      if (nextSig !== lastObsScenesSig) {
+        lastObsScenesSig = nextSig
+        render()
+      }
+    }
+
+    function readObsForm() {
+      const host = document.getElementById('obs-host')?.value.trim() || '127.0.0.1'
+      const rawPort = parseInt(document.getElementById('obs-port')?.value, 10)
+      const port = Number.isFinite(rawPort) ? Math.max(1, Math.min(65535, rawPort)) : 4455
+      const password = document.getElementById('obs-password')?.value || ''
+      const enabled = Boolean(document.getElementById('obs-enabled')?.checked)
+      const patch = { enabled, host, port }
+      if (password.length > 0) patch.password = password
+      return patch
+    }
+
+    async function saveObsConfig(extraPatch = {}) {
+      const payload = { ...readObsForm(), ...extraPatch }
+      const res = await fetch('/api/obs/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'Gagal menyimpan konfigurasi OBS')
+      applyObsConfigToForm(data.config)
+      renderObsStatus(data)
+      flashObsFeedback('Saved')
+      return data
+    }
+
+    async function loadObsStatus() {
+      try {
+        const res = await fetch('/api/obs/status')
+        if (!res.ok) return
+        renderObsStatus(await res.json())
+      } catch {
+        // ignore transient errors
+      }
+    }
+
+    async function initObsPanel() {
+      document.getElementById('obs-save-btn')?.addEventListener('click', async () => {
+        try { await saveObsConfig() } catch (err) { alert(err.message || 'Gagal menyimpan konfigurasi OBS') }
+      })
+      document.getElementById('obs-toggle-btn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('obs-toggle-btn')
+        const checkbox = document.getElementById('obs-enabled')
+        if (!btn || !checkbox) return
+        const nextEnabled = btn.dataset.enabled !== '1'
+        checkbox.checked = nextEnabled
+        btn.disabled = true
+        try {
+          await saveObsConfig({ enabled: nextEnabled })
+        } catch (err) {
+          alert(err.message || 'Gagal mengubah status OBS')
+        } finally {
+          btn.disabled = false
+        }
+      })
+      document.getElementById('obs-reconnect-btn')?.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/obs/reconnect', { method: 'POST' })
+          const data = await res.json().catch(() => ({}))
+          if (res.ok) {
+            renderObsStatus({ status: data.status })
+            flashObsFeedback('Reconnecting…')
+          }
+        } catch (err) {
+          alert(err.message || 'Gagal reconnect ke OBS')
+        }
+      })
+      document.getElementById('obs-clear-password-btn')?.addEventListener('click', async () => {
+        try {
+          await saveObsConfig({ clearPassword: true })
+          flashObsFeedback('Password cleared')
+        } catch (err) {
+          alert(err.message || 'Gagal menghapus password OBS')
+        }
+      })
+
+      try {
+        const res = await fetch('/api/obs/status')
+        if (res.ok) {
+          const data = await res.json()
+          applyObsConfigToForm(data.config)
+          renderObsStatus(data)
+        }
+      } catch (err) {
+        console.warn('Failed to init OBS panel:', err)
+      }
+      setInterval(loadObsStatus, 2000)
+    }
+
     async function init() {
       const groups = await scanUsedGroups()
       usedGroups = groups
@@ -2706,6 +3039,7 @@
       applyChatArchiveVisibility()
       applyChatReviewVisibility()
       initPlatformConnector()
+      initObsPanel()
       initTebakPodium()
       await syncControlState()
       setInterval(syncControlState, POLL_MS)

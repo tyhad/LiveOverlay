@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ControlStateStore, getTimerDisplayMs, validateControlKey, validateControlName, validatePanelKey } from '../src/control-state.ts'
+import { ControlStateStore, extractControlStateSlice, getTimerDisplayMs, validateControlKey, validateControlName, validatePanelKey } from '../src/control-state.ts'
 
 function memoryStore(initial = null, now = () => 1000) {
   let saved = initial
@@ -109,6 +109,7 @@ test('validateControlKey menolak format, jenis, dan nama yang tidak valid', () =
 test('collapse dan urutan panel tersimpan serta tervalidasi', async () => {
   assert.equal(validatePanelKey('panel:chatReview'), null)
   assert.equal(validatePanelKey('panel:chatArchive'), null)
+  assert.equal(validatePanelKey('panel:obs'), null)
   assert.equal(validatePanelKey('counter:Score'), null)
   assert.match(validatePanelKey('bogus:X'), /Jenis/)
 
@@ -125,4 +126,44 @@ test('collapse dan urutan panel tersimpan serta tervalidasi', async () => {
   await store.setPanelCollapsed('counter:Score', false)
   state = await store.read()
   assert.equal(state.collapsedPanels['counter:Score'], undefined)
+})
+
+test('obsScenes mapping dinormalisasi, dihapus saat opsi dihapus, dan ikut slice/merge', async () => {
+  const { store } = memoryStore({
+    counters: {},
+    eventStates: {
+      PHASE: {
+        value: 'LIVE',
+        options: ['LIVE', 'POST'],
+        colors: { LIVE: '#00ff00', __proto__: '#ff0000' },
+        obsScenes: { LIVE: '  Scene Race  ', __proto__: 'Bad', POST: '' },
+      },
+    },
+    timers: {},
+    texts: {},
+  })
+
+  let state = await store.read()
+  assert.equal(state.eventStates.PHASE.obsScenes.LIVE, 'Scene Race')
+  assert.equal(state.eventStates.PHASE.obsScenes.POST, undefined)
+  assert.equal(Object.getPrototypeOf(state.eventStates.PHASE.obsScenes), null)
+
+  await store.setEventStateOptionObsScene('PHASE', 'POST', 'Scene Post-Race')
+  state = await store.read()
+  assert.equal(state.eventStates.PHASE.obsScenes.POST, 'Scene Post-Race')
+
+  const slice = extractControlStateSlice(state, [
+    { elements: [{ stateBinding: { source: 'eventState', group: 'PHASE' } }] },
+  ])
+  assert.deepEqual(slice.eventStates.PHASE.obsScenes, { LIVE: 'Scene Race', POST: 'Scene Post-Race' })
+
+  const { store: targetStore } = memoryStore()
+  await targetStore.mergeSlice(slice)
+  const merged = await targetStore.read()
+  assert.equal(merged.eventStates.PHASE.obsScenes.LIVE, 'Scene Race')
+  assert.equal(merged.eventStates.PHASE.obsScenes.POST, 'Scene Post-Race')
+
+  await store.removeEventStateOption('PHASE', 'POST')
+  state = await store.read()
+  assert.equal(state.eventStates.PHASE.obsScenes.POST, undefined)
 })

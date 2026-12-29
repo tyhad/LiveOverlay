@@ -33,6 +33,7 @@ live-stats.json
 control-state.json
 platform-config.json
 platform-config.v1.bak.json
+obs-config.json
 f1-text-templates.json
 f1-radio-keywords.json
 podium-state.json
